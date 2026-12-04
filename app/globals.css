@@ -815,3 +815,19 @@ header nav details[open] summary {
   margin: 6px 0 0;
   font-size: clamp(1.15rem, 2vw, 1.5rem);
 }
+.variant-stock-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+}
+.variant-stock-grid label {
+  display: grid;
+  gap: 4px;
+}
+.variant-stock-form,
+.item-restock {
+  margin: 12px 0;
+}
+.item-restock input {
+  width: 70px;
+}

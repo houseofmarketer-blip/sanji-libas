@@ -1082,6 +1082,7 @@ export default function Admin() {
                           <input
                             type="number"
                             min="0"
+                            disabled={!!form.variant_tracked}
                             value={form.stock}
                             onChange={(e) =>
                               F({ ...form, stock: Number(e.target.value) })
@@ -1342,6 +1343,12 @@ export default function Admin() {
                             </tbody>
                           </table>
                           <h3>Total: ৳{detail.order.total}</h3>
+                          {!!detail.order.item_refunds && (
+                            <p>
+                              Item refunds recorded · ৳
+                              {detail.order.item_refunds}
+                            </p>
+                          )}
                         </div>
                         <div>
                           <h3>Order status</h3>

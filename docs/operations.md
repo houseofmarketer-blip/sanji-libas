@@ -8,7 +8,7 @@ The dashboard reads D1 records for the chosen dates in Bangladesh time. Delivere
 
 ## Catalog and stock
 
-Use Products to create a draft. Set the collection, category, brand, regular price, optional sale price and purchase cost. Add a unique SKU or barcode where applicable. Upload a cover image and up to six gallery images. A draft can be previewed from the editor. Publish to make it visible to customers. Archive removes the product from sale without deleting it. Restore returns it to draft. Stock is tracked against the product. Size and color describe the individual order lines. A custom garment can record measurements in inches.
+Use Products to create a draft. Set the collection, category, brand, regular price, optional sale price and purchase cost. Add a unique SKU or barcode where applicable. Upload a cover image and up to six gallery images. A draft can be previewed from the editor. Publish to make it visible to customers. Archive removes the product from sale without deleting it. Restore returns it to draft. Stock remains pooled for existing products until staff allocate it under Inventory. Assign all available units to real size/color combinations and close open pooled purchase orders first. Tracked products use variant-level sales, purchasing and stock adjustment. A legacy return with no recorded color restores to the blank-color row under that size so no color is invented. A custom garment can record measurements in inches.
 
 Create suppliers and purchase orders, then mark a purchase received when the goods arrive. D1 increases stock and records the expense on receipt. Use stock adjustments for stock counts and record a reason. A customer order reserves stock automatically. An eligible cancellation or received return restores it once.
 
@@ -18,7 +18,7 @@ Create suppliers and purchase orders, then mark a purchase received when the goo
 - Use Manual Orders to enter a COD sale with the customer's consent and record the full delivery address. Manual orders use the fallback delivery fee. Use Point of Sale for in-store cash sales.
 - Confirm and process orders before booking or recording a shipment. Keep order and shipment status up to date. Send tracking references to the customer through your existing communication channel.
 - Record COD collection after funds are received. Courier Receivables lists delivered COD shipments for which payment is still unrecorded.
-- For a whole-order return, receive it only after inspecting the stock and confirming it can be resold. If a refund is due, return the money through the original business process and then record the refund in the order.
+- For item returns, look up the delivered order, choose the line and quantity, then enter the number of sellable units at receipt. Confirm the refund amount and record it after returning the funds. The item refund includes its proportional merchandise discount and excludes original shipping. Whole-order returns are kept for legacy workflows and are incompatible with active item returns on the same order. If a refund is due, return the money through the original business process and then record the refund in the order.
 - Use Finance to record other expenses or income. Money Accounts and Transfers track assigned money movements. Amounts remain in the finance ledger whether assigned to a money account or unassigned. Avoid adding a second income entry for a sale already recorded.
 
 ## Customers, marketing and configuration
@@ -31,4 +31,4 @@ The product feeds are available at `/feeds/google.xml` and `/feeds/meta.xml`. Su
 
 ## Limitations to account for
 
-Customer checkout shows the order number and online confirmation as soon as D1 commits the order. Transactional SMS and emails require a provider. The account page lists purchases made while signed in and guest tracking remains available through the order ID and phone. Abandoned checkout contact details are not collected. Returns are full-order returns, and the stock balance is shared across size and color options.
+Customer checkout shows the order number and online confirmation as soon as D1 commits the order. Transactional SMS and emails require a provider. The account page lists purchases made while signed in and guest tracking remains available through the order ID and phone. Abandoned checkout contact details are not collected. Track each documented size and color by allocating pooled stock, and record returns against individual purchased lines.

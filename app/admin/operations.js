@@ -1,10 +1,17 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { measurements, productSizes, productColors } from '../../lib/catalog';
+import {
+  measurements,
+  productSizes,
+  productColors,
+  variantStock,
+} from '../../lib/catalog';
 
 import { dateInDhaka } from '../../lib/dates';
 import { storeFields } from '../../lib/store-settings';
+import VariantInventory from './variant-inventory';
+import ItemReturns from './item-returns';
 import { exportCsv } from '../../lib/csv';
 
 const statusOptions = ['booked', 'in transit', 'delivered', 'returned'];
@@ -177,10 +184,18 @@ function SalesForm({ products, onSubmit, busy, onError, manual }) {
     event.preventDefault();
     const data = Object.fromEntries(new FormData(event.currentTarget));
     const quantity = Number(data.quantity);
+    const chosenSize = size || options[0];
+    const chosenColor = data.color || '';
+    const available = variantStock(product, chosenSize, chosenColor);
     if (
       lines
-        .filter((line) => line.id === product.id)
-        .reduce((sum, line) => sum + line.quantity, quantity) > product.stock
+        .filter(
+          (line) =>
+            line.id === product.id &&
+            (!product.variant_tracked ||
+              (line.size === chosenSize && (line.color || '') === chosenColor)),
+        )
+        .reduce((sum, line) => sum + line.quantity, quantity) > available
     ) {
       onError('Requested quantity exceeds stock');
       return;
@@ -346,6 +361,7 @@ export default function Operations({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [purchaseProduct, setPurchaseProduct] = useState('');
   const [history, setHistory] = useState(null);
   const [groupMembers, setGroupMembers] = useState(null);
   const [term, setTerm] = useState('');
@@ -616,6 +632,18 @@ export default function Operations({
           manual={config.path === 'manual'}
         />
       )}
+      {config.path === 'inventory' && (
+        <VariantInventory products={products} mutate={mutate} busy={busy} />
+      )}
+      {config.path === 'returns' && (
+        <ItemReturns
+          rows={data?.items || []}
+          request={request}
+          mutate={mutate}
+          busy={busy}
+          onError={setError}
+        />
+      )}
       {config.fields && (
         <form
           className="module-form"
@@ -633,13 +661,21 @@ export default function Operations({
                   name={name}
                   required
                   defaultValue={selected?.[name] || ''}
+                  onChange={(e) => {
+                    if (config.path === 'purchases')
+                      setPurchaseProduct(e.target.value);
+                  }}
                 >
                   <option value="">Choose product</option>
-                  {products.map((p) => (
-                    <option value={p.id} key={p.id}>
-                      {p.name} (#{p.id})
-                    </option>
-                  ))}
+                  {products
+                    .filter(
+                      (p) => config.path !== 'inventory' || !p.variant_tracked,
+                    )
+                    .map((p) => (
+                      <option value={p.id} key={p.id}>
+                        {p.name} (#{p.id})
+                      </option>
+                    ))}
                 </select>
               ) : Array.isArray(type) ? (
                 <select name={name} defaultValue={selected?.[name] ?? type[0]}>
@@ -675,11 +711,28 @@ export default function Operations({
               )}
             </label>
           ))}
+          {config.path === 'purchases' &&
+            products.find((p) => String(p.id) === purchaseProduct)
+              ?.variant_tracked === 1 && (
+              <label>
+                Purchase variant
+                <select name="variant_id" required>
+                  <option value="">Choose size and color</option>
+                  {products
+                    .find((p) => String(p.id) === purchaseProduct)
+                    .variants.map((row) => (
+                      <option key={row.id} value={row.id}>
+                        {[row.size, row.color].filter(Boolean).join(' / ')}
+                      </option>
+                    ))}
+                </select>
+              </label>
+            )}
           <button disabled={busy}>
             {config.path === 'organization'
               ? 'Issue access key'
               : config.path === 'returns'
-                ? 'Request return'
+                ? 'Request whole-order return'
                 : 'Save'}
           </button>
           {selected && (

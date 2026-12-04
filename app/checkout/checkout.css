@@ -331,3 +331,35 @@
   clip-path: inset(50%);
   white-space: nowrap;
 }
+
+.checkout-mobile-summary {
+  display: none;
+}
+.checkout-page .store-consent:empty {
+  display: none;
+}
+@media (min-width: 761px) {
+  .checkout-summary-inner {
+    position: sticky;
+    top: 0;
+  }
+}
+@media (max-width: 760px) {
+  .checkout-mobile-summary {
+    display: flex;
+    justify-content: space-between;
+    gap: 16px;
+    align-items: center;
+    padding: 13px 20px;
+    background: #f5f5f4;
+    border-bottom: 1px solid var(--line);
+    text-decoration: none;
+    font-size: 0.875rem;
+  }
+  .checkout-mobile-summary strong {
+    font-size: 1rem;
+  }
+  #summary-heading {
+    scroll-margin-top: 12px;
+  }
+}

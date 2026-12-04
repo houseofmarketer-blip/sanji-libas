@@ -127,12 +127,16 @@ export async function GET(req) {
     const [orders, items, custom, shipments] = await db.batch([
       db
         .prepare(
-          'SELECT o.*,c.channel,c.payment_method,c.payment_status,c.shipping,c.discount,c.delivery_zone FROM orders o LEFT JOIN order_commerce c ON o.id=c.order_id WHERE o.id=?',
+          `SELECT o.*,c.channel,c.payment_method,c.payment_status,c.shipping,c.discount,c.delivery_zone,
+            COALESCE((SELECT SUM(r.refund_amount) FROM item_returns r JOIN order_items i ON i.line_key=r.line_key
+                      WHERE i.order_id=o.id AND r.status='refunded'),0) AS item_refunds FROM orders o LEFT JOIN order_commerce c ON o.id=c.order_id WHERE o.id=?`,
         )
         .bind(id),
       db
         .prepare(
-          'SELECT oi.*,p.name FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.rowid',
+          `SELECT oi.*,p.name,CASE WHEN EXISTS(SELECT 1 FROM returns WHERE order_id=oi.order_id AND status<>'rejected')
+            THEN 0 ELSE oi.quantity-COALESCE((SELECT SUM(quantity) FROM item_returns WHERE line_key=oi.line_key AND status<>'rejected'),0) END AS returnable
+            FROM order_items oi LEFT JOIN products p ON p.id=oi.product_id WHERE oi.order_id=? ORDER BY oi.rowid`,
         )
         .bind(id),
       db.prepare('SELECT * FROM order_measurements WHERE order_id=?').bind(id),

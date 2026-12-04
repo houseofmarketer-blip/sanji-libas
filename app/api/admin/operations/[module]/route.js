@@ -1,3 +1,9 @@
+import { stockOperation } from '../../../../../lib/inventory';
+import {
+  itemReturn,
+  returnRows,
+  refundQuote,
+} from '../../../../../lib/returns';
 import { activity, authorize, digest, problem } from '../../../../../lib/admin';
 import { validStoreSetting } from '../../../../../lib/store-settings';
 import { placeOrder } from '../../../../../lib/checkout';
@@ -48,14 +54,14 @@ const resources = {
     roles: ['operations', 'finance'],
     sql: `SELECT date(o.created_at,'+6 hours') AS day,
     COALESCE(c.channel,'web') AS channel, COUNT(*) AS orders,
-    SUM(CASE WHEN o.status='delivered' THEN o.total ELSE 0 END) AS delivered_value
+    SUM(CASE WHEN o.status='delivered' THEN o.total-COALESCE((SELECT SUM(ir.refund_amount) FROM order_items oi JOIN item_returns ir ON ir.line_key=oi.line_key WHERE oi.order_id=o.id AND ir.status='refunded'),0) ELSE 0 END) AS delivered_value
     FROM orders o LEFT JOIN order_commerce c ON c.order_id=o.id GROUP BY day,channel ORDER BY day DESC LIMIT 180`,
   },
   reports: {
     roles: ['operations', 'finance', 'catalog'],
     sql: `SELECT p.id,p.name,p.stock,
-    COALESCE(SUM(CASE WHEN o.status='delivered' THEN i.quantity ELSE 0 END),0) AS delivered_units,
-    COALESCE(SUM(CASE WHEN o.status='delivered' THEN i.unit_price*i.quantity ELSE 0 END),0) AS delivered_item_value
+    COALESCE(SUM(CASE WHEN o.status='delivered' THEN i.quantity-COALESCE((SELECT SUM(ir.quantity) FROM item_returns ir WHERE ir.line_key=i.line_key AND ir.status='refunded'),0) ELSE 0 END),0) AS delivered_units,
+    COALESCE(SUM(CASE WHEN o.status='delivered' THEN i.unit_price*i.quantity-COALESCE((SELECT SUM(ir.refund_amount) FROM item_returns ir WHERE ir.line_key=i.line_key AND ir.status='refunded'),0) ELSE 0 END),0) AS delivered_item_value
     FROM products p LEFT JOIN order_items i ON p.id=i.product_id LEFT JOIN orders o ON o.id=i.order_id
     GROUP BY p.id ORDER BY delivered_units DESC,p.id LIMIT 500`,
   },
@@ -83,13 +89,13 @@ const resources = {
   },
   inventory: {
     roles: ['catalog'],
-    sql: `SELECT m.id,p.name,m.delta,m.source,m.created_at
-    FROM stock_movements m JOIN products p ON p.id=m.product_id ORDER BY m.id DESC LIMIT 500`,
+    sql: `SELECT m.id,p.name,m.delta,m.source,m.created_at,v.size,v.color
+    FROM stock_movements m JOIN products p ON p.id=m.product_id LEFT JOIN product_variants v ON v.id=m.variant_id ORDER BY m.id DESC LIMIT 500`,
   },
   purchases: {
     roles: ['catalog', 'finance'],
-    sql: `SELECT a.id,a.supplier,p.name,a.quantity,a.unit_cost,a.status,a.created_at
-    FROM purchases a JOIN products p ON p.id=a.product_id ORDER BY a.id DESC LIMIT 500`,
+    sql: `SELECT a.id,a.supplier,p.name,a.quantity,a.unit_cost,a.status,a.created_at,v.size,v.color
+    FROM purchases a JOIN products p ON p.id=a.product_id LEFT JOIN product_variants v ON v.id=a.variant_id ORDER BY a.id DESC LIMIT 500`,
   },
   finance: {
     roles: ['finance'],
@@ -172,10 +178,24 @@ export async function GET(req, { params }) {
         { headers: { 'Cache-Control': 'no-store' } },
       );
     }
+    const refund = new URL(req.url).searchParams.get('refund');
+    if (module === 'returns' && refund !== null)
+      return await refundQuote(db, refund);
+    const items =
+      module === 'returns'
+        ? (
+            await db
+              .prepare(
+                returnRows + ' ORDER BY r.created_at DESC,r.id DESC LIMIT 500',
+              )
+              .all()
+          ).results
+        : null;
     const { results } = await db.prepare(resource.sql).all();
     return Response.json(
       {
         rows: results,
+        ...(items ? { items } : {}),
         ...(['shipments', 'setup'].includes(module)
           ? { steadfast: !!(env.STEADFAST_API_KEY && env.STEADFAST_SECRET_KEY) }
           : {}),
@@ -439,6 +459,15 @@ export async function POST(req, { params }) {
       }
       case 'returns':
         if (
+          [
+            'request_item',
+            'receive_item',
+            'reject_item',
+            'refund_item',
+          ].includes(b.action)
+        )
+          return await itemReturn(db, identity, b);
+        if (
           (b.action == null || b.action === 'request') &&
           value(b.reason, 500)
         ) {
@@ -488,6 +517,8 @@ export async function POST(req, { params }) {
         }
         break;
       case 'inventory':
+        if (['allocate', 'adjust_variant'].includes(b.action))
+          return await stockOperation(db, identity, b);
         if (
           integer(b.product_id, 1) &&
           integer(b.delta, -1000000, 1000000) &&
@@ -499,7 +530,7 @@ export async function POST(req, { params }) {
           const [update] = await db.batch([
             db
               .prepare(
-                'UPDATE products SET stock=stock+? WHERE id=? AND stock+?>=0',
+                'UPDATE products SET stock=stock+? WHERE id=? AND variant_tracked=0 AND stock+?>=0',
               )
               .bind(delta, pid, delta),
             db
@@ -533,14 +564,18 @@ export async function POST(req, { params }) {
         ) {
           stmt = db
             .prepare(
-              `INSERT INTO purchases(supplier,product_id,quantity,unit_cost)
-            SELECT ?,id,?,? FROM products WHERE id=?`,
+              `INSERT INTO purchases(supplier,product_id,quantity,unit_cost,variant_id)
+            SELECT ?,id,?,?,? FROM products WHERE id=? AND
+            ((variant_tracked=0 AND ? IS NULL) OR EXISTS(SELECT 1 FROM product_variants WHERE id=? AND product_id=products.id))`,
             )
             .bind(
               value(b.supplier),
               Number(b.quantity),
               Number(b.unit_cost),
+              b.variant_id ? Number(b.variant_id) : null,
               Number(b.product_id),
+              b.variant_id ? Number(b.variant_id) : null,
+              b.variant_id ? Number(b.variant_id) : null,
             );
         }
         break;
@@ -690,6 +725,16 @@ export async function POST(req, { params }) {
       : problem('No eligible record was changed', 409);
   } catch (error) {
     if (error instanceof SyntaxError) return problem('Invalid request');
+    if (/return quantity constraint|item return constraint/.test(String(error)))
+      return problem(
+        'Return exceeds the available items or conflicts with a whole-order return',
+        409,
+      );
+    if (String(error).includes('constraint'))
+      return problem(
+        'Stock changed or an open pooled purchase must be received first',
+        409,
+      );
     return problem('Operation could not be completed', 503);
   }
 }

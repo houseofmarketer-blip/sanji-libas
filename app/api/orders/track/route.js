@@ -18,7 +18,11 @@ export async function POST(req) {
     }
     const order = await env.DB.prepare(
       `SELECT o.id,o.status,o.created_at,o.total,s.provider,s.tracking,
-      s.status AS shipment_status,r.status AS return_status
+      s.status AS shipment_status,r.status AS return_status,
+      (SELECT SUM(ir.quantity) FROM item_returns ir JOIN order_items i ON i.line_key=ir.line_key
+        WHERE i.order_id=o.id AND ir.status IN ('received','refunded')) AS items_returned,
+      (SELECT SUM(ir.refund_amount) FROM item_returns ir JOIN order_items i ON i.line_key=ir.line_key
+        WHERE i.order_id=o.id AND ir.status='refunded') AS item_refunds
       FROM orders o LEFT JOIN shipments s ON s.order_id=o.id
       LEFT JOIN returns r ON r.order_id=o.id WHERE o.id=? AND o.phone=?`,
     )

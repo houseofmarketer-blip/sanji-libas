@@ -625,3 +625,288 @@ test(
     assert.equal(coupons.find((row) => row.code === coupon).uses, 1);
   },
 );
+
+test(
+  'variant stock, receiving, discount allocation and partial refunds are atomic',
+  { skip: !key && 'Set TEST_ADMIN_KEY' },
+  async () => {
+    assert.ok(
+      ['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname),
+      'Use an isolated local database',
+    );
+    const authorization = auth(owner, key);
+    const ops = '/api/admin/operations/';
+    const suffix = randomUUID().slice(0, 8);
+    const name = 'Variant ' + suffix;
+    const admin = (path, body, status) =>
+      call(path, { authorization, body, status });
+    const stock = async () =>
+      (await call('/api/products')).find((row) => row.name === name);
+    await admin('/api/admin/products', {
+      name,
+      group: 'Women',
+      category: 'Kurti',
+      price: 1000,
+      stock: 4,
+      active: 1,
+      image: '',
+      sizes: 'M',
+      color: 'Red, Ivory',
+    });
+    const { id } = await stock();
+    const red = { size: 'M', color: 'Red' },
+      ivory = { size: 'M', color: 'Ivory' };
+    const allocation = {
+      action: 'allocate',
+      product_id: id,
+      rows: [
+        { ...red, stock: 3 },
+        { ...ivory, stock: 1 },
+      ],
+    };
+    await admin(
+      ops + 'inventory',
+      {
+        ...allocation,
+        rows: [
+          { ...red, stock: 2 },
+          { ...ivory, stock: 1 },
+        ],
+      },
+      400,
+    );
+    await admin(ops + 'inventory', allocation);
+    await admin(ops + 'inventory', allocation, 409);
+    assert.equal((await stock()).stock, 4);
+    const ids = Object.fromEntries(
+      (await stock()).variants.map((row) => [row.color, row.id]),
+    );
+    await admin(
+      ops + 'inventory',
+      { product_id: id, delta: 2, reason: 'Invalid pooled adjustment' },
+      409,
+    );
+    await admin(
+      ops + 'purchases',
+      { product_id: id, supplier: suffix, quantity: 2, unit_cost: 200 },
+      409,
+    );
+    await admin(ops + 'purchases', {
+      product_id: id,
+      variant_id: ids.Ivory,
+      supplier: suffix,
+      quantity: 2,
+      unit_cost: 200,
+    });
+    const purchase = (await admin(ops + 'purchases')).rows.find(
+      (row) => row.supplier === suffix,
+    );
+    await admin(ops + 'purchases', { action: 'receive', id: purchase.id });
+    await admin(ops + 'purchases', { action: 'receive', id: purchase.id }, 409);
+    const coupon = 'VN-' + suffix.toUpperCase();
+    await admin(ops + 'coupons', {
+      code: coupon,
+      amount: 101,
+      minimum: 0,
+      expires: '2099-12-31',
+      enabled: 1,
+    });
+    await call('/api/orders/quote', {
+      status: 409,
+      body: { items: [{ id, ...red, quantity: 4 }] },
+    });
+    const order = await call('/api/orders', {
+      status: 201,
+      body: {
+        name: 'Variant test',
+        phone: '01700100100',
+        address: '50 Test Road Dhaka',
+        requestKey: randomUUID(),
+        coupon,
+        items: [{ id, ...red, quantity: 3 }],
+      },
+    });
+    const setStatus = (status) =>
+      call('/api/admin/orders', {
+        method: 'PATCH',
+        authorization,
+        body: { id: order.id, status },
+      });
+    for (const status of ['confirmed', 'processing', 'courier', 'delivered'])
+      await setStatus(status);
+    const detail = await admin('/api/admin/orders?id=' + order.id);
+    const line_key = detail.items[0].line_key;
+    assert.equal(detail.items[0].variant_id, ids.Red);
+    const item = (quantity) => ({
+      action: 'request_item',
+      line_key,
+      quantity,
+      reason: 'Variant test return',
+    });
+    await admin(ops + 'returns', item(1));
+    await admin(ops + 'returns', item(2));
+    await admin(ops + 'returns', item(1), 409);
+    await admin(
+      ops + 'returns',
+      { order_id: order.id, reason: 'Conflicting whole return' },
+      409,
+    );
+    const returns = (await admin(ops + 'returns')).items.filter(
+      (row) => row.order_id === order.id,
+    );
+    const first = returns.find((row) => row.quantity === 1),
+      second = returns.find((row) => row.quantity === 2);
+    await admin(ops + 'returns', {
+      action: 'receive_item',
+      id: first.id,
+      restocked: 1,
+    });
+    await admin(
+      ops + 'returns',
+      { action: 'receive_item', id: first.id, restocked: 1 },
+      409,
+    );
+    await admin(ops + 'returns?refund=' + first.id, undefined, 409);
+    await call('/api/admin/orders', {
+      method: 'PATCH',
+      authorization,
+      body: { id: order.id, action: 'collect' },
+    });
+    assert.equal((await admin(ops + 'returns?refund=' + first.id)).amount, 966);
+    await admin(
+      ops + 'returns',
+      { action: 'refund_item', id: first.id, expected_refund: 965 },
+      409,
+    );
+    await admin(ops + 'returns', {
+      action: 'refund_item',
+      id: first.id,
+      expected_refund: 966,
+    });
+    await admin(
+      ops + 'returns',
+      { action: 'refund_item', id: first.id, expected_refund: 966 },
+      409,
+    );
+    await admin(ops + 'returns', {
+      action: 'receive_item',
+      id: second.id,
+      restocked: 1,
+    });
+    assert.equal(
+      (await admin(ops + 'returns?refund=' + second.id)).amount,
+      1933,
+    );
+    await admin(ops + 'returns', {
+      action: 'refund_item',
+      id: second.id,
+      expected_refund: 1933,
+    });
+    const result = await stock();
+    assert.equal(result.stock, 5);
+    assert.equal(result.variants.find((row) => row.color === 'Red').stock, 2);
+    assert.equal(result.variants.find((row) => row.color === 'Ivory').stock, 3);
+    const history = (await admin(ops + 'finance')).rows.filter((row) =>
+      [first.id, second.id].some((id) => row.description.includes(id)),
+    );
+    assert.equal(history.length, 2);
+    assert.equal(
+      history.reduce((sum, row) => sum + row.amount, 0),
+      2899,
+    );
+    const tracking = await call('/api/orders/track', {
+      body: { id: order.id, phone: '01700100100' },
+    });
+    assert.equal(tracking.items_returned, 3);
+    assert.equal(tracking.item_refunds, 2899);
+  },
+);
+
+test(
+  'every admin module reads from the local Worker and D1',
+  { skip: !key && 'Set TEST_ADMIN_KEY' },
+  async () => {
+    assert.ok(
+      ['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname),
+      'Use an isolated local database',
+    );
+    const authorization = auth(owner, key);
+    const modules = [
+      'reviews',
+      'groups',
+      'money',
+      'transfers',
+      'manual',
+      'suppliers',
+      'activity',
+      'receivables',
+      'sales',
+      'reports',
+      'returns',
+      'shipments',
+      'categories',
+      'brands',
+      'variants',
+      'inventory',
+      'purchases',
+      'finance',
+      'customers',
+      'coupons',
+      'marketing',
+      'setup',
+      'organization',
+      'pos',
+    ];
+    const ops = '/api/admin/operations/';
+    for (const module of modules) {
+      const payload = await call(ops + module, { authorization });
+      assert.ok(Array.isArray(payload.rows), module);
+    }
+    const shipments = await call(ops + 'shipments', { authorization });
+    assert.equal(shipments.steadfast, false);
+    const token = randomUUID().slice(0, 8);
+    const customer = (await call(ops + 'customers', { authorization })).rows[0];
+    await call(ops + 'groups', { authorization, body: { name: token } });
+    await call(ops + 'groups', {
+      authorization,
+      body: { name: token, phone: customer.phone },
+    });
+    assert.equal(
+      (await call(ops + 'groups?group=' + token, { authorization })).rows[0]
+        .phone,
+      customer.phone,
+    );
+    await call(ops + 'groups', {
+      authorization,
+      body: { name: token, phone: customer.phone, action: 'remove' },
+    });
+    assert.equal(
+      (await call(ops + 'groups?group=' + token, { authorization })).rows
+        .length,
+      0,
+    );
+    for (const [path, body] of [
+      ['categories', { name: token, collection: 'Women' }],
+      ['brands', { name: token }],
+      ['suppliers', { name: token, notes: 'QA supplier' }],
+      [
+        'marketing',
+        {
+          slug: token,
+          title: 'QA promotion',
+          copy: 'Integration test campaign',
+          collection: 'Women',
+          enabled: 0,
+        },
+      ],
+    ]) {
+      await call(ops + path, { authorization, body });
+      assert.ok(
+        (await call(ops + path, { authorization })).rows.some(
+          (row) => row.name === token || row.slug === token,
+        ),
+        path,
+      );
+    }
+  },
+);

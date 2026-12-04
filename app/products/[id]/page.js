@@ -4,7 +4,12 @@ import ProductReviews from '../../product-reviews';
 import ProductGallery from '../../product-gallery';
 import RecentProducts from '../../recent-products';
 import { catalogProduct, relatedProducts } from '../../../lib/products';
-import { productSizes, productPath } from '../../../lib/catalog';
+import {
+  productSizes,
+  productPath,
+  productColors,
+  variantStock,
+} from '../../../lib/catalog';
 
 export const dynamic = 'force-dynamic';
 const load = cache(catalogProduct);
@@ -53,6 +58,12 @@ export default async function Page({ params }) {
   if (id !== decodeURIComponent(productPath(p).split('/').at(-1)))
     permanentRedirect(productPath(p));
   const image = imageUrl(p);
+  const colors = productColors(p);
+  const sellable = productSizes(p).some((size) =>
+    (colors.length ? colors : ['']).some(
+      (color) => variantStock(p, size, color) > 0,
+    ),
+  );
   const related = await relatedProducts(p);
   const schema = {
     '@context': 'https://schema.org',
@@ -70,7 +81,7 @@ export default async function Page({ params }) {
       price: p.price,
       priceCurrency: 'BDT',
       availability:
-        'https://schema.org/' + (p.stock > 0 ? 'InStock' : 'OutOfStock'),
+        'https://schema.org/' + (sellable ? 'InStock' : 'OutOfStock'),
       url: 'https://www.sanjilibas.com' + productPath(p),
     },
   };
@@ -142,10 +153,10 @@ export default async function Page({ params }) {
         )}
       </dl>
       <p>
-        {p.stock > 0 ? 'In stock' : 'Out of stock'} · Cash on delivery in
+        {sellable ? 'In stock' : 'Out of stock'} · Cash on delivery in
         Bangladesh
       </p>
-      {p.stock > 0 && (
+      {sellable && (
         <a className="cta" href={'/?product=' + p.id}>
           Choose size and shop
         </a>

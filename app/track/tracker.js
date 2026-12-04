@@ -62,6 +62,12 @@ export default function Tracker({ order }) {
             </p>
           )}
           {result.return_status && <p>Return · {result.return_status}</p>}
+          {!!result.items_returned && (
+            <p>Items returned · {result.items_returned}</p>
+          )}
+          {!!result.item_refunds && (
+            <p>Item refunds recorded · ৳{result.item_refunds}</p>
+          )}
         </section>
       )}
     </>

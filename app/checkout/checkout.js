@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import MeasurementConsent from '../measurement-consent';
+import { commerceEvent } from '../../lib/conversions';
 import { checkoutRequestKey } from '../../lib/cart-request';
 import { bangla } from './language';
 import { deliveryOptions } from '../../lib/delivery';
@@ -51,6 +53,13 @@ export default function Checkout({ initialRates, settings }) {
   const [district, setDistrict] = useState('Dhaka');
   const [contactName, setContactName] = useState('');
   const submitting = useRef(false);
+  const bagEvent = useRef(false);
+  const analyticsItems = (rows) =>
+    rows.map((row) => ({
+      item_id: String(row.id),
+      price: row.price,
+      quantity: row.quantity || 1,
+    }));
 
   useEffect(() => {
     let savedCart = [];
@@ -96,6 +105,15 @@ export default function Checkout({ initialRates, settings }) {
       });
     return () => controller.abort();
   }, [cart, zone, applied, pending, receipt, revision]);
+
+  useEffect(() => {
+    if (!quote || bagEvent.current) return;
+    bagEvent.current = true;
+    commerceEvent(settings, 'begin_checkout', {
+      value: quote.subtotal,
+      items: analyticsItems(quote.lines),
+    });
+  }, [quote, settings]);
 
   async function applyCoupon(event) {
     event.preventDefault();
@@ -150,11 +168,25 @@ export default function Checkout({ initialRates, settings }) {
         JSON.stringify({
           ...body,
           cartSnapshot: pending?.cartSnapshot ?? cartSnapshot,
+          analyticsItems: pending?.analyticsItems || quote?.lines || [],
         }),
       );
     } catch {}
     try {
       const result = await post('/api/orders', body);
+      commerceEvent(
+        settings,
+        'purchase',
+        {
+          transaction_id: result.id,
+          value: result.total - result.shipping,
+          shipping: result.shipping,
+          items: analyticsItems(
+            quote?.lines || pending?.analyticsItems || cart || [],
+          ),
+        },
+        'purchase:' + result.id,
+      );
       setReceipt(result);
       setPending(null);
       setCart([]);
@@ -180,6 +212,7 @@ export default function Checkout({ initialRates, settings }) {
         setPending({
           ...body,
           cartSnapshot: pending?.cartSnapshot ?? cartSnapshot,
+          analyticsItems: pending?.analyticsItems || quote?.lines || [],
         });
       }
       setError(
@@ -209,6 +242,7 @@ export default function Checkout({ initialRates, settings }) {
       lang={language === 'bn' ? 'bn-BD' : 'en-BD'}
       style={{ '--accent': settings.brand_color || '#ff5000' }}
     >
+      <MeasurementConsent settings={settings} showControls={false} />
       <header className="checkout-header">
         <div>
           <a className="brand" href="/">
@@ -308,6 +342,10 @@ export default function Checkout({ initialRates, settings }) {
         </main>
       ) : (
         <main className="checkout-layout">
+          <a className="checkout-mobile-summary" href="#summary-heading">
+            <span>{t('Order summary')}</span>
+            <strong>{money(total)}</strong>
+          </a>
           <div className="checkout-main">
             <h1>{t('Checkout')}</h1>
             <form id="delivery-checkout" onSubmit={submit}>

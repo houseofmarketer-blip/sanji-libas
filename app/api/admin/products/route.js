@@ -1,4 +1,5 @@
 import { activity, authorize, problem } from '../../../../lib/admin';
+import { variantRows } from '../../../../lib/inventory';
 import { mergeDetails } from '../../../../lib/catalog';
 
 export const dynamic = 'force-dynamic';
@@ -18,7 +19,7 @@ export async function GET(req) {
         return problem('Access denied', 403);
       const row = await db
         .prepare(
-          `SELECT p.*,d.data AS details FROM products p
+          `SELECT p.*,${variantRows},d.data AS details FROM products p
         LEFT JOIN product_details d ON p.id=d.product_id WHERE p.id=?`,
         )
         .bind(id)
@@ -29,7 +30,7 @@ export async function GET(req) {
     }
     const { results } = await db
       .prepare(
-        `SELECT p.id,p.name,p."group",p.category,COALESCE(p.sale_price,p.price) AS price,p.stock,p.active,p.archived_at,p.sku,
+        `SELECT p.id,p.name,p."group",p.category,COALESCE(p.sale_price,p.price) AS price,p.stock,p.active,p.archived_at,p.sku,p.variant_tracked,${variantRows},
       CASE WHEN json_valid(d.data) THEN COALESCE(NULLIF(json_extract(d.data,'$.color'),''),p.color) ELSE p.color END AS color,
       CASE WHEN json_valid(d.data) THEN json_extract(d.data,'$.sizes') END AS sizes
       FROM products p LEFT JOIN product_details d ON p.id=d.product_id
@@ -37,7 +38,7 @@ export async function GET(req) {
       )
       .bind(identity.role)
       .all();
-    return Response.json(results, { headers });
+    return Response.json(results.map(mergeDetails), { headers });
   } catch {
     return problem('Database unavailable', 503);
   }
@@ -164,7 +165,7 @@ export async function POST(req) {
         db
           .prepare(
             `UPDATE products SET name=?,"group"=?,category=?,price=?,image=?,active=?,sale_price=?,purchase_cost=?,sku=?,barcode=?,
-          stock=CASE WHEN ? THEN ? ELSE stock END WHERE id=? AND archived_at IS NULL AND (?=0 OR stock=?)`,
+          stock=CASE WHEN ? THEN ? ELSE stock END WHERE id=? AND archived_at IS NULL AND (?=0 OR (stock=? AND variant_tracked=0))`,
           )
           .bind(
             ...values,

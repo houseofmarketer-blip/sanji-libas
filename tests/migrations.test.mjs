@@ -21,6 +21,11 @@ test('operations migration preserves legacy catalog details, stock and orders', 
     db.exec(migration('0004_catalog_operations.sql'));
     db.exec(migration('0005_security_reviews_finance.sql'));
     db.exec(migration('0006_staff_revocation.sql'));
+    db.exec(migration('0007_variant_returns.sql'));
+    assert.equal(
+      db.prepare('SELECT length(line_key) AS n FROM order_items').get().n,
+      32,
+    );
 
     assert.equal(
       db.prepare('SELECT stock FROM products WHERE id=1').get().stock,

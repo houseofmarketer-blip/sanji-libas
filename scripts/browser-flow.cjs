@@ -76,6 +76,18 @@ const authorization =
     assert.equal(row.regular_price, 1500);
     assert.equal(row.purchase_cost, undefined);
 
+    await page
+      .getByRole('button', { name: 'Inventory list', exact: true })
+      .click();
+    await page
+      .getByLabel('Variant inventory product')
+      .selectOption(String(row.id));
+    await page.getByLabel('M / Rust', { exact: true }).fill('3');
+    await page
+      .getByRole('button', { name: 'Enable variant inventory' })
+      .click();
+    await page.getByRole('button', { name: 'Adjust variant stock' }).waitFor();
+
     await page.goto(base);
     await page.getByRole('heading', { name: 'New arrivals' }).waitFor();
     await page.getByRole('link', { name: product }).first().click();
@@ -88,6 +100,11 @@ const authorization =
     await page.getByRole('button', { name: 'Close zoom' }).click();
     await page.getByRole('link', { name: 'Choose size and shop' }).click();
     const details = page.getByRole('dialog', { name: 'Product details' });
+    await details.getByLabel('Color').selectOption('Ivory');
+    assert.equal(
+      await details.getByRole('button', { name: 'Add to bag' }).isDisabled(),
+      true,
+    );
     await details.getByLabel('Color').selectOption('Rust');
     await details.getByRole('button', { name: 'Add to bag' }).click();
     await page.getByRole('link', { name: 'Checkout', exact: true }).click();
@@ -172,6 +189,7 @@ const authorization =
     }).then((r) => r.json());
     assert.equal(adminOrder.order.delivery_zone, 'outside_dhaka');
     assert.equal(adminOrder.items[0].color, 'Rust');
+    assert.ok(adminOrder.items[0].variant_id);
     assert.equal(adminOrder.items[0].unit_cost, 900);
     assert.equal(adminOrder.order.total, 1260 + adminOrder.order.shipping);
     await page.goto(base + '/admin');
@@ -199,6 +217,33 @@ const authorization =
         next,
       );
     }
+    await page.getByRole('button', { name: 'Record COD collected' }).click();
+    await page
+      .getByRole('button', { name: 'Record COD collected' })
+      .waitFor({ state: 'hidden' });
+    await page.getByRole('button', { name: 'Returns', exact: true }).click();
+    await page.getByLabel('Delivered order number').fill(orderId);
+    await page.getByRole('button', { name: 'Find order items' }).click();
+    await page.getByLabel('Return quantity').fill('1');
+    const itemReturnForm = page
+      .locator('form')
+      .filter({
+        has: page.getByRole('button', { name: 'Request item return' }),
+      });
+    await itemReturnForm
+      .getByLabel('Return reason')
+      .fill('Browser return test');
+    await itemReturnForm
+      .getByRole('button', { name: 'Request item return' })
+      .click();
+    const returnRow = page.getByRole('row').filter({ hasText: orderId });
+    await returnRow.getByRole('button', { name: 'Receive items' }).click();
+    await returnRow.getByRole('button', { name: 'Review refund' }).click();
+    await returnRow
+      .getByText('Merchandise refund ৳1260.', { exact: false })
+      .waitFor();
+    await returnRow.getByRole('button', { name: 'Record item refund' }).click();
+    await returnRow.getByText('refunded', { exact: true }).waitFor();
     await page.goto(base + '/track?order=' + orderId);
     await page.getByLabel('Checkout phone number').fill('01700000000');
     await page.getByRole('button', { name: 'Track order' }).click();
@@ -206,10 +251,103 @@ const authorization =
     const stock = await fetch(base + '/api/products')
       .then((r) => r.json())
       .then((products) => products.find((p) => p.id === row.id).stock);
-    assert.equal(stock, 2);
+    assert.equal(stock, 3);
+    await page.getByText('Item refunds recorded · ৳1260').waitFor();
+    await page.setViewportSize({ width: 1366, height: 940 });
+    await page.goto(base + '/admin');
+    await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+    const sections = [
+      [
+        'Sales & Fulfillment',
+        [
+          ['Sales', 'sales'],
+          ['Manual Orders', 'manual'],
+          ['Returns', 'returns'],
+          ['Shipments', 'shipments'],
+          ['Point of Sale', 'pos'],
+        ],
+      ],
+      [
+        'Products & Stock',
+        [
+          ['Categories', 'categories'],
+          ['Brands', 'brands'],
+          ['Variants', 'variants'],
+          ['Inventory list', 'inventory'],
+          ['Purchases', 'purchases'],
+          ['Suppliers', 'suppliers'],
+        ],
+      ],
+      [
+        'Financials',
+        [
+          ['Finance', 'finance'],
+          ['Money Accounts', 'money'],
+          ['Transfers', 'transfers'],
+          ['Courier Receivables', 'receivables'],
+          ['Reports', 'reports'],
+        ],
+      ],
+      [
+        'Customers & Growth',
+        [
+          ['Customers', 'customers'],
+          ['Customer Groups', 'groups'],
+          ['Reviews', 'reviews'],
+          ['Coupons', 'coupons'],
+          ['Marketing', 'marketing'],
+        ],
+      ],
+      [
+        'Store & Team',
+        [
+          ['Store Setup', 'setup'],
+          ['Organization', 'organization'],
+          ['Activity Log', 'activity'],
+        ],
+      ],
+    ];
+    for (const [group, modules] of sections) {
+      const menu = page
+        .locator('.sl-side .navgroup')
+        .filter({ hasText: group });
+      if ((await menu.getAttribute('aria-expanded')) === 'false')
+        await menu.click();
+      for (const [name, path] of modules) {
+        const [response] = await Promise.all([
+          page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname ===
+                '/api/admin/operations/' + path &&
+              response.request().method() === 'GET',
+          ),
+          page
+            .locator('.sl-side')
+            .getByRole('button', { name, exact: true })
+            .click(),
+        ]);
+        assert.equal(response.status(), 200, name);
+        if (path === 'shipments')
+          assert.equal(
+            await page
+              .getByRole('button', { name: 'Book with Steadfast' })
+              .count(),
+            0,
+          );
+      }
+    }
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(base + '/admin');
+    await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+    assert.ok(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth <= innerWidth,
+      ),
+      'Mobile dashboard has no horizontal overflow',
+    );
     assert.deepEqual(failures, []);
     console.log(
-      'Chromium passed admin image upload and publishing, gallery zoom, variant cart, both checkout layouts, courier zone, percentage coupon, interrupted submit + reload, D1 confirmation and tracking.',
+      'Chromium passed admin image upload and publishing, gallery zoom, variant allocation, out-of-stock variant selection, both checkout layouts, courier zone, percentage coupon, interrupted submit + reload, D1 confirmation, item return, refund, tracking, mobile dashboard and all 24 admin module destinations.',
     );
   } finally {
     await browser.close();

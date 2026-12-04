@@ -27,7 +27,7 @@ export default async function Page() {
   let products = [];
   let catalogUnavailable = false;
   try {
-    products = await catalogProducts();
+    products = await catalogProducts({ withVariants: false });
   } catch {
     catalogUnavailable = true;
   }

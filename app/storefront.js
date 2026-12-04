@@ -1,14 +1,16 @@
 'use client';
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import {
   measurements,
   productSizes,
   productColors,
+  variantStock,
   productPath,
 } from '../lib/catalog';
 import ProductGallery from './product-gallery';
 import RecentProducts from './recent-products';
 import StoreFooter from './store-footer';
+import { commerceEvent } from '../lib/conversions';
 import MeasurementConsent from './measurement-consent';
 const groups = {
   Women: [
@@ -84,12 +86,56 @@ export default function Storefront({
     collections[product.group] = [
       ...new Set([...(collections[product.group] || []), product.category]),
     ];
-  const selectProduct = (p) => {
-    D(p);
-    Z(productSizes(p).includes('M') ? 'M' : productSizes(p)[0]);
-    setCustom({});
-    setColor(productColors(p)[0] || '');
+  const previewSequence = useRef(0);
+  const [loadingProduct, setLoadingProduct] = useState(false);
+  const closeProduct = () => {
+    previewSequence.current++;
+    setLoadingProduct(false);
+    D(null);
+  };
+  const selectProduct = async (p, id = p?.id) => {
+    const requestId = ++previewSequence.current;
     N('');
+    if (!p || p.variant_tracked) {
+      D(p || null);
+      setLoadingProduct(true);
+      try {
+        const response = await fetch(
+          '/api/products?id=' + encodeURIComponent(id),
+        );
+        if (!response.ok)
+          throw new Error(
+            'Product availability could not be checked. Please try again.',
+          );
+        p = await response.json();
+      } catch (error) {
+        if (requestId === previewSequence.current) {
+          setLoadingProduct(false);
+          N(error.message);
+        }
+        return;
+      }
+      if (requestId !== previewSequence.current) return;
+    }
+    const colors = productColors(p);
+    const available = productSizes(p)
+      .flatMap((size) =>
+        (colors.length ? colors : ['']).map((color) => ({ size, color })),
+      )
+      .find((row) => variantStock(p, row.size, row.color) > 0);
+    D(p);
+    Z(
+      p.variant_tracked && available
+        ? available.size
+        : productSizes(p).includes('M')
+          ? 'M'
+          : productSizes(p)[0],
+    );
+    setCustom({});
+    setColor(
+      p.variant_tracked && available ? available.color : colors[0] || '',
+    );
+    setLoadingProduct(false);
   };
   useEffect(() => {
     try {
@@ -99,7 +145,7 @@ export default function Storefront({
     R(true);
     const id = new URLSearchParams(window.location.search).get('product');
     const p = products.find((x) => String(x.id) === id);
-    if (p) selectProduct(p);
+    if (id) selectProduct(p, id);
   }, [products]);
   useEffect(() => {
     if (ready) {
@@ -136,11 +182,17 @@ export default function Storefront({
             : 0,
     );
   const add = (p) => {
-    if (!p.stock) return;
+    const available = variantStock(p, size, color);
+    if (!available) return;
     if (
       cart
-        .filter((line) => line.id === p.id)
-        .reduce((sum, line) => sum + (line.quantity || 1), 1) > p.stock
+        .filter(
+          (line) =>
+            line.id === p.id &&
+            (!p.variant_tracked ||
+              (line.size === size && line.color === color)),
+        )
+        .reduce((sum, line) => sum + (line.quantity || 1), 1) > available
     ) {
       N('There is no more stock of this product');
       return;
@@ -155,7 +207,7 @@ export default function Storefront({
         id: p.id,
         name: p.name,
         price: p.price,
-        stock: p.stock,
+        stock: available,
         image: p.image,
         color,
         size,
@@ -163,6 +215,10 @@ export default function Storefront({
         quantity: 1,
       },
     ]);
+    commerceEvent(store.settings, 'add_to_cart', {
+      value: p.price,
+      items: [{ item_id: String(p.id), price: p.price, quantity: 1 }],
+    });
     D(null);
     P('bag');
     N('');
@@ -443,7 +499,7 @@ export default function Storefront({
       </main>
       {selected && (
         <aside role="dialog" aria-label="Product details">
-          <button onClick={() => D(null)}>Close ×</button>
+          <button onClick={closeProduct}>Close ×</button>
           {selected.image || selected.gallery_count ? (
             <ProductGallery product={selected} />
           ) : (
@@ -462,7 +518,11 @@ export default function Storefront({
           >
             <label>
               Size{' '}
-              <select value={size} onChange={(e) => Z(e.target.value)}>
+              <select
+                value={size}
+                disabled={loadingProduct}
+                onChange={(e) => Z(e.target.value)}
+              >
                 {productSizes(selected).map((s) => (
                   <option key={s}>{s}</option>
                 ))}
@@ -473,6 +533,7 @@ export default function Storefront({
                 Color
                 <select
                   value={color}
+                  disabled={loadingProduct}
                   onChange={(e) => setColor(e.target.value)}
                 >
                   {productColors(selected).map((option) => (
@@ -504,8 +565,17 @@ export default function Storefront({
                   />
                 </label>
               ))}
-            <p>{selected.stock > 0 ? 'In stock' : 'Out of stock'}</p>
-            <button className="cta" disabled={!selected.stock}>
+            <p>
+              {loadingProduct
+                ? 'Checking stock…'
+                : variantStock(selected, size, color) > 0
+                  ? 'In stock'
+                  : 'Out of stock for this selection'}
+            </p>
+            <button
+              className="cta"
+              disabled={loadingProduct || !variantStock(selected, size, color)}
+            >
               Add to bag
             </button>
             {notice && <p role="alert">{notice}</p>}

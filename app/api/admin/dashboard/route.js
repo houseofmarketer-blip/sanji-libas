@@ -41,14 +41,14 @@ export async function GET(req) {
         db
           .prepare(
             `SELECT COUNT(*) AS orders,
-          COALESCE(SUM(CASE WHEN status='delivered' THEN total END),0) AS delivered_sales
+          COALESCE(SUM(CASE WHEN status='delivered' THEN total-COALESCE((SELECT SUM(ir.refund_amount) FROM order_items oi JOIN item_returns ir ON ir.line_key=oi.line_key WHERE oi.order_id=orders.id AND ir.status='refunded'),0) END),0) AS delivered_sales
           FROM orders WHERE ` + dateRange,
           )
           .bind(start, end),
         db
           .prepare(
             `SELECT date(created_at,'+6 hours') AS day,
-          SUM(CASE WHEN status='delivered' THEN total ELSE 0 END) AS sales,COUNT(*) AS orders
+          SUM(CASE WHEN status='delivered' THEN total-COALESCE((SELECT SUM(ir.refund_amount) FROM order_items oi JOIN item_returns ir ON ir.line_key=oi.line_key WHERE oi.order_id=orders.id AND ir.status='refunded'),0) ELSE 0 END) AS sales,COUNT(*) AS orders
           FROM orders WHERE ` +
               dateRange +
               ' GROUP BY day ORDER BY day',
@@ -87,7 +87,7 @@ export async function GET(req) {
             `SELECT COUNT(*) AS orders,
           COALESCE(SUM(merchandise-discount-cost),0) AS gross_profit
           FROM (SELECT o.id,SUM(i.unit_price*i.quantity) AS merchandise,
-            COALESCE(c.discount,0) AS discount,SUM(i.unit_cost*i.quantity) AS cost
+            COALESCE(c.discount,0)+SUM(COALESCE((SELECT SUM(ir.refund_amount) FROM item_returns ir WHERE ir.line_key=i.line_key AND ir.status='refunded'),0)) AS discount,SUM(i.unit_cost*(i.quantity-COALESCE((SELECT SUM(ir.restocked) FROM item_returns ir WHERE ir.line_key=i.line_key AND ir.status='refunded'),0))) AS cost
             FROM orders o JOIN order_items i ON o.id=i.order_id LEFT JOIN order_commerce c ON c.order_id=o.id
             WHERE o.status='delivered' AND o.` +
               dateRange.replace(' AND created_at', ' AND o.created_at') +

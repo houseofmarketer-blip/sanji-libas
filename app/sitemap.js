@@ -1,0 +1,3 @@
+import {getCloudflareContext} from '@opennextjs/cloudflare';
+export const dynamic='force-dynamic';
+export default async function sitemap(){const base='https://www.sanjilibas.com';const pages=[{url:base}];try{const {env}=await getCloudflareContext({async:true});const {results}=await env.DB.prepare('SELECT id FROM products WHERE active=1').all();return [...pages,...results.map(p=>({url:base+'/products/'+p.id}))]}catch{return pages}}

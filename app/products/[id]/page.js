@@ -1,10 +1,15 @@
 import { cache } from 'react';
-import { notFound } from 'next/navigation';
-import { catalogProduct } from '../../../lib/products';
-import { productSizes } from '../../../lib/catalog';
+import { notFound, permanentRedirect } from 'next/navigation';
+import ProductReviews from '../../product-reviews';
+import ProductGallery from '../../product-gallery';
+import RecentProducts from '../../recent-products';
+import { catalogProduct, relatedProducts } from '../../../lib/products';
+import { productSizes, productPath } from '../../../lib/catalog';
 
 export const dynamic = 'force-dynamic';
 const load = cache(catalogProduct);
+const catalogId = (value) => /^([1-9]\d*)(?:-.+)?$/u.exec(value)?.[1] || '';
+
 const description = (p) =>
   p.description ||
   p.name +
@@ -21,7 +26,7 @@ function imageUrl(p) {
 }
 
 export async function generateMetadata({ params }) {
-  const p = await load((await params).id);
+  const p = await load(catalogId((await params).id));
   if (!p) return { title: 'Product not found', robots: { index: false } };
   const title = p.meta_title || p.name;
   const summary = p.meta_description || description(p).slice(0, 160);
@@ -29,7 +34,7 @@ export async function generateMetadata({ params }) {
   return {
     title,
     description: summary,
-    alternates: { canonical: '/products/' + p.id },
+    alternates: { canonical: productPath(p) },
     openGraph: {
       title,
       description: summary,
@@ -39,16 +44,20 @@ export async function generateMetadata({ params }) {
 }
 
 export default async function Page({ params }) {
-  const p = await load((await params).id);
+  const { id } = await params;
+  const p = await load(catalogId(id));
   if (!p) notFound();
+  if (id !== decodeURIComponent(productPath(p).split('/').at(-1)))
+    permanentRedirect(productPath(p));
   const image = imageUrl(p);
+  const related = await relatedProducts(p);
   const schema = {
     '@context': 'https://schema.org',
     '@type': 'Product',
     name: p.name,
     description: description(p),
     category: p.category,
-    sku: String(p.id),
+    sku: p.sku || String(p.id),
     brand: { '@type': 'Brand', name: p.brand || 'Sanji Libas' },
     ...(image ? { image } : {}),
     ...(p.fabric ? { material: p.fabric } : {}),
@@ -59,25 +68,54 @@ export default async function Page({ params }) {
       priceCurrency: 'BDT',
       availability:
         'https://schema.org/' + (p.stock > 0 ? 'InStock' : 'OutOfStock'),
-      url: 'https://www.sanjilibas.com/products/' + p.id,
+      url: 'https://www.sanjilibas.com' + productPath(p),
     },
+  };
+  const breadcrumbs = {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      {
+        '@type': 'ListItem',
+        position: 1,
+        name: 'Sanji Libas',
+        item: 'https://www.sanjilibas.com/',
+      },
+      {
+        '@type': 'ListItem',
+        position: 2,
+        name: p.name,
+        item: 'https://www.sanjilibas.com' + productPath(p),
+      },
+    ],
   };
   return (
     <main className="section product-page">
       <script
         type="application/ld+json"
         dangerouslySetInnerHTML={{
-          __html: JSON.stringify(schema).replace(/</g, '\\u003c'),
+          __html: JSON.stringify([schema, breadcrumbs]).replace(
+            /</g,
+            '\\u003c',
+          ),
         }}
       />
       <a href="/">Sanji Libas / Shop</a>
       <h1>{p.name}</h1>
-      {p.image && <img src={p.image} alt={p.name} />}
+      <ProductGallery product={p} />
       <p>
         {p.group} · {p.category}
       </p>
-      <h2>৳{p.price}</h2>
+      <h2>
+        {p.regular_price > p.price && <del>৳{p.regular_price}</del>} ৳{p.price}
+      </h2>
       <p className="product-description">{description(p)}</p>
+      {p.size_guide && (
+        <details>
+          <summary>Size guide</summary>
+          <p className="product-description">{p.size_guide}</p>
+        </details>
+      )}
       <dl>
         <dt>Sizes</dt>
         <dd>{productSizes(p).join(', ')}</dd>
@@ -109,6 +147,20 @@ export default async function Page({ params }) {
           Choose size and shop
         </a>
       )}
+      {!!related.length && (
+        <section className="product-recent">
+          <h2>Related products</h2>
+          <div className="product-links">
+            {related.map((row) => (
+              <a key={row.id} href={productPath(row)}>
+                {row.name} · ৳{row.price}
+              </a>
+            ))}
+          </div>
+        </section>
+      )}
+      <ProductReviews id={p.id} />
+      <RecentProducts product={p} />
     </main>
   );
 }

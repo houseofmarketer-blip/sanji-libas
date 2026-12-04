@@ -1,6 +1,15 @@
 'use client';
-import { useState, useEffect, useRef } from 'react';
-import { measurements, productSizes } from '../lib/catalog';
+import { useState, useEffect } from 'react';
+import {
+  measurements,
+  productSizes,
+  productColors,
+  productPath,
+} from '../lib/catalog';
+import ProductGallery from './product-gallery';
+import RecentProducts from './recent-products';
+import StoreFooter from './store-footer';
+import MeasurementConsent from './measurement-consent';
 const groups = {
   Women: [
     'Three Piece',
@@ -48,6 +57,7 @@ function Art({ p }) {
 export default function Storefront({
   initialProducts: products,
   catalogUnavailable,
+  initialStore,
 }) {
   const [group, G] = useState('All'),
     [cat, C] = useState('All'),
@@ -57,16 +67,13 @@ export default function Storefront({
     [panel, P] = useState(''),
     [selected, D] = useState(null),
     [size, Z] = useState('M'),
+    [color, setColor] = useState(''),
     [ready, R] = useState(false),
     [sort, T] = useState('featured'),
-    [checkout, K] = useState(false),
-    [busy, V] = useState(false),
     [notice, N] = useState(''),
-    [receipt, H] = useState(null),
     [maxPrice, X] = useState('');
   const [custom, setCustom] = useState({}),
-    [store, setStore] = useState({ settings: {}, campaigns: [] });
-  const request = useRef(null);
+    [store] = useState(initialStore || { settings: {}, campaigns: [] });
   const collections = { ...groups };
   for (const product of products)
     collections[product.group] = [
@@ -76,6 +83,7 @@ export default function Storefront({
     D(p);
     Z(productSizes(p).includes('M') ? 'M' : productSizes(p)[0]);
     setCustom({});
+    setColor(productColors(p)[0] || '');
     N('');
   };
   useEffect(() => {
@@ -87,24 +95,22 @@ export default function Storefront({
     const id = new URLSearchParams(window.location.search).get('product');
     const p = products.find((x) => String(x.id) === id);
     if (p) selectProduct(p);
-    fetch('/api/store')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data) setStore(data);
-      })
-      .catch(() => {});
   }, [products]);
   useEffect(() => {
     if (ready) {
       try {
-        localStorage.setItem('sl-cart', JSON.stringify(cart));
+        const snapshot = JSON.stringify(cart);
+        if (localStorage.getItem('sl-cart') !== snapshot) {
+          localStorage.setItem('sl-cart', snapshot);
+          localStorage.setItem('sl-cart-generation', crypto.randomUUID());
+        }
         localStorage.setItem('sl-saved', JSON.stringify(saved));
       } catch {}
     }
   }, [cart, saved, ready]);
-  const choose = (g) => {
+  const choose = (g, category = 'All') => {
     G(g);
-    C('All');
+    C(category);
     document.getElementById('shop')?.scrollIntoView();
   };
   const shown = products
@@ -145,77 +151,75 @@ export default function Storefront({
         name: p.name,
         price: p.price,
         stock: p.stock,
+        image: p.image,
+        color,
         size,
         measurements: size === 'Custom' ? custom : undefined,
         quantity: 1,
       },
     ]);
     D(null);
-    H(null);
     P('bag');
     N('');
   };
-  async function submitOrder(e) {
-    e.preventDefault();
-    if (busy) return;
-    V(true);
-    N('');
-    const fields = Object.fromEntries(new FormData(e.currentTarget));
-    const order = {
-      ...fields,
-      items: cart.map((p) => ({
-        id: p.id,
-        size: p.size,
-        quantity: p.quantity || 1,
-        measurements: p.measurements,
-      })),
-    };
-    const signature = JSON.stringify(order);
-    if (request.current?.signature !== signature)
-      request.current = { signature, key: crypto.randomUUID() };
-    try {
-      const res = await fetch('/api/orders', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...order, requestKey: request.current.key }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw Error(data.error);
-      H(data);
-      B([]);
-      K(false);
-      request.current = null;
-    } catch (error) {
-      N(error.message || 'Checkout failed');
-    } finally {
-      V(false);
-    }
-  }
   const wish = (p) =>
     W((old) =>
       old.includes(p.id) ? old.filter((x) => x !== p.id) : [...old, p.id],
     );
   return (
-    <>
+    <div
+      className="storefront-shell"
+      style={{ '--store-accent': store.settings.brand_color || '#ff5000' }}
+    >
       <div className="announcement">
         CUSTOM MADE, JUST FOR YOU · SANJI LIBAS
       </div>
       <header>
         <a className="brand" href="/">
-          {store.settings.store_name || (
-            <>
-              <span>Sanji</span>Libas
-            </>
+          {store.settings.logo_url ? (
+            <img
+              className="store-logo"
+              src={store.settings.logo_url}
+              alt={store.settings.store_name || 'Sanji Libas'}
+            />
+          ) : (
+            store.settings.store_name || (
+              <>
+                <span>Sanji</span>Libas
+              </>
+            )
           )}
         </a>
         <nav aria-label="Collections">
-          {Object.keys(collections).map((g) => (
-            <button key={g} onClick={() => choose(g)}>
-              {g}
-            </button>
+          {Object.entries(collections).map(([group, categories]) => (
+            <details key={group}>
+              <summary>{group}</summary>
+              <div className="collection-menu">
+                <button
+                  onClick={(e) => {
+                    choose(group);
+                    e.currentTarget.closest('details').open = false;
+                  }}
+                >
+                  Shop all {group}
+                </button>
+                {categories.map((category) => (
+                  <button
+                    key={category}
+                    onClick={(e) => {
+                      choose(group, category);
+                      e.currentTarget.closest('details').open = false;
+                    }}
+                  >
+                    {category}
+                  </button>
+                ))}
+              </div>
+            </details>
           ))}
         </nav>
         <div className="actions">
+          <a href="/account">Account</a>
           <a href="/track">Track order</a>
           <button aria-label="Wishlist" onClick={() => P('saved')}>
             ♡ {saved.length}
@@ -228,22 +232,39 @@ export default function Storefront({
           <div>
             <small>THE MATCHING EDIT</small>
             <h1>
-              Made for you.
-              <br />
-              Better together.
+              {store.settings.banner_title || (
+                <>
+                  Made for you.
+                  <br />
+                  Better together.
+                </>
+              )}
             </h1>
             <p>
-              Everyday elegance, custom fits and matching moments for the whole
-              family.
+              {store.settings.banner_copy ||
+                'Everyday elegance, custom fits and matching moments for the whole family.'}
             </p>
-            <button className="cta" onClick={() => choose('Matching')}>
+            <button
+              className="cta"
+              onClick={() => choose('Matching', 'Mother & Daughter')}
+            >
               Explore matching outfits
             </button>
           </div>
-          {products.find((p) => p.group === 'Matching' && p.image) && (
+          {(store.settings.banner_image ||
+            products.find((p) => p.group === 'Matching' && p.image)) && (
             <div className="heroArt">
               <Art
-                p={products.find((p) => p.group === 'Matching' && p.image)}
+                p={
+                  store.settings.banner_image
+                    ? {
+                        name:
+                          store.settings.banner_title ||
+                          'Sanji Libas collection',
+                        image: store.settings.banner_image,
+                      }
+                    : products.find((p) => p.group === 'Matching' && p.image)
+                }
               />
             </div>
           )}
@@ -282,6 +303,39 @@ export default function Storefront({
             ))}
           </div>
         </section>
+        {[
+          ['New arrivals', products.slice(0, 4)],
+          [
+            'Best sellers',
+            products
+              .filter((p) => p.sold_units > 0)
+              .sort((a, b) => b.sold_units - a.sold_units)
+              .slice(0, 4),
+          ],
+          [
+            'Mother & daughter',
+            products
+              .filter((p) => p.category === 'Mother & Daughter')
+              .slice(0, 4),
+          ],
+        ]
+          .filter(([, list]) => list.length)
+          .map(([title, list]) => (
+            <section key={title} className="section featured-shelf">
+              <h2>{title}</h2>
+              <div className="products">
+                {list.map((p) => (
+                  <article key={p.id}>
+                    <a href={productPath(p)}>
+                      <Art p={p} />
+                      <h3>{p.name}</h3>
+                    </a>
+                    <p>৳{p.price.toLocaleString('en-BD')}</p>
+                  </article>
+                ))}
+              </div>
+            </section>
+          ))}
         <section className="section" id="shop">
           <small>THE SANJI LIBAS EDIT</small>
           <h2>Discover your favorites</h2>
@@ -365,7 +419,7 @@ export default function Storefront({
                 </div>
                 <small>{p.group}</small>
                 <h3>
-                  <a href={'/products/' + p.id}>{p.name}</a>
+                  <a href={productPath(p)}>{p.name}</a>
                 </h3>
                 <p>৳{p.price.toLocaleString()}</p>
                 <button onClick={() => selectProduct(p)}>Choose size</button>
@@ -384,7 +438,11 @@ export default function Storefront({
       {selected && (
         <aside role="dialog" aria-label="Product details">
           <button onClick={() => D(null)}>Close ×</button>
-          <Art p={selected} />
+          {selected.image || selected.gallery_count ? (
+            <ProductGallery product={selected} />
+          ) : (
+            <Art p={selected} />
+          )}
           <h2>{selected.name}</h2>
           <p>৳{selected.price}</p>
           {selected.description && (
@@ -404,6 +462,25 @@ export default function Storefront({
                 ))}
               </select>
             </label>
+            {productColors(selected).length > 0 && (
+              <label>
+                Color
+                <select
+                  value={color}
+                  onChange={(e) => setColor(e.target.value)}
+                >
+                  {productColors(selected).map((option) => (
+                    <option key={option}>{option}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {selected.size_guide && (
+              <details>
+                <summary>Size guide</summary>
+                <p>{selected.size_guide}</p>
+              </details>
+            )}
             {size === 'Custom' &&
               measurements.map((field) => (
                 <label key={field}>
@@ -475,67 +552,10 @@ export default function Storefront({
                 Subtotal: ৳
                 {cart.reduce((a, p) => a + p.price * (p.quantity || 1), 0)}
               </strong>
-              {receipt ? (
-                <div role="status">
-                  <h3>Order received</h3>
-                  <p>Order #{receipt.id}</p>
-                  <p>
-                    Total ৳{receipt.total} · Delivery ৳{receipt.shipping} ·
-                    Discount ৳{receipt.discount}
-                  </p>
-                  <a href={'/track?order=' + receipt.id}>Track your order</a>
-                  <p>Cash on delivery</p>
-                </div>
-              ) : checkout ? (
-                <form
-                  onSubmit={submitOrder}
-                  style={{ display: 'grid', gap: 12 }}
-                >
-                  <label>
-                    Full name
-                    <input name="name" required maxLength={120} />
-                  </label>
-                  <label>
-                    Phone
-                    <input
-                      name="phone"
-                      type="tel"
-                      pattern="01[0-9]{9}"
-                      required
-                    />
-                  </label>
-                  <label>
-                    Delivery address
-                    <textarea
-                      name="address"
-                      required
-                      minLength={8}
-                      maxLength={500}
-                    />
-                  </label>
-                  <label>
-                    Coupon code <input name="coupon" maxLength={24} />
-                  </label>
-                  <p>
-                    Cash on delivery · Delivery ৳
-                    {store.settings.delivery_fee || 0}
-                  </p>
-                  <button className="cta" disabled={busy}>
-                    {busy ? 'Placing order...' : 'Place order'}
-                  </button>
-                  <p role="alert">{notice}</p>
-                </form>
-              ) : (
-                <button
-                  className="cta"
-                  disabled={!cart.length}
-                  onClick={() => {
-                    K(true);
-                    H(null);
-                  }}
-                >
+              {cart.length > 0 && (
+                <a className="cta" href="/checkout">
                   Checkout
-                </button>
+                </a>
               )}
             </>
           ) : (
@@ -557,21 +577,10 @@ export default function Storefront({
           )}
         </aside>
       )}
-      <footer>
-        <b>Sanji Libas</b>
-        <p>Custom Made, Just for You</p>
-        <small>Sanji Libas · Cash on delivery in Bangladesh</small>
-        {store.settings.support_email && (
-          <p>
-            <a href={'mailto:' + store.settings.support_email}>
-              Contact support
-            </a>
-          </p>
-        )}
-        <p>
-          <a href="/track">Track an order</a>
-        </p>
-      </footer>
-    </>
+      <RecentProducts />
+      <StoreFooter settings={store.settings}>
+        <MeasurementConsent settings={store.settings} />
+      </StoreFooter>
+    </div>
   );
 }

@@ -37,7 +37,15 @@
       "name": "ADMIN_LIMIT",
       "namespace_id": "1003",
       "simple": {
-        "limit": 100,
+        "limit": 10,
+        "period": 60
+      }
+    },
+    {
+      "name": "ACCOUNT_LIMIT",
+      "namespace_id": "1004",
+      "simple": {
+        "limit": 8,
         "period": 60
       }
     }

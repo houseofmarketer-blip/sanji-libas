@@ -28,7 +28,7 @@ export async function GET(req) {
     const [orders, items, custom, shipments] = await db.batch([
       db
         .prepare(
-          'SELECT o.*,c.channel,c.payment_method,c.payment_status,c.shipping,c.discount FROM orders o LEFT JOIN order_commerce c ON o.id=c.order_id WHERE o.id=?',
+          'SELECT o.*,c.channel,c.payment_method,c.payment_status,c.shipping,c.discount,c.delivery_zone FROM orders o LEFT JOIN order_commerce c ON o.id=c.order_id WHERE o.id=?',
         )
         .bind(id),
       db
@@ -56,20 +56,31 @@ export async function GET(req) {
   }
 }
 
+function auditOrder(db, identity, id, action) {
+  return db
+    .prepare(
+      'INSERT INTO activity_log(actor,action,resource) SELECT ?,?,? WHERE changes()>0',
+    )
+    .bind(identity.email, action, 'order:' + id);
+}
+
 export async function PATCH(req) {
   try {
-    const { db, error } = await authorize(req, ['operations']);
+    const { db, error, identity } = await authorize(req, ['operations']);
     if (error) return error;
     const { id, status, action } = await req.json();
     if (action === 'collect' && /^\d{10,17}$/.test(String(id))) {
-      const update = await db
+      const statement = db
         .prepare(
           `UPDATE order_commerce SET payment_status='paid'
         WHERE order_id=? AND payment_method='cod' AND payment_status='unpaid'
         AND EXISTS(SELECT 1 FROM orders WHERE id=? AND status='delivered')`,
         )
-        .bind(String(id), String(id))
-        .run();
+        .bind(String(id), String(id));
+      const [update] = await db.batch([
+        statement,
+        auditOrder(db, identity, id, 'recorded COD collection'),
+      ]);
       return update.meta.changes
         ? Response.json({ ok: true })
         : problem('COD can be recorded once the order is delivered', 409);
@@ -83,7 +94,7 @@ export async function PATCH(req) {
     if (!order) return problem('Order was not found', 404);
     if (!transitions[order.status]?.includes(status))
       return problem('Order status transition is unavailable', 409);
-    const result = await db
+    const statement = db
       .prepare(
         `UPDATE orders SET status=? WHERE id=? AND status=?
       AND (?<>'canceled' OR NOT EXISTS(SELECT 1 FROM shipments WHERE order_id=?))
@@ -97,8 +108,11 @@ export async function PATCH(req) {
         String(id),
         status,
         String(id),
-      )
-      .run();
+      );
+    const [result] = await db.batch([
+      statement,
+      auditOrder(db, identity, id, 'changed status to ' + status),
+    ]);
     return result.meta.changes
       ? Response.json({ ok: true })
       : problem('Order changed or the return has not been received', 409);

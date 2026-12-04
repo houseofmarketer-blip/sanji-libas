@@ -1,9 +1,49 @@
-import { authorize, digest, problem } from '../../../../../lib/admin';
+import { activity, authorize, digest, problem } from '../../../../../lib/admin';
+import { validStoreSetting } from '../../../../../lib/store-settings';
 import { placeOrder } from '../../../../../lib/checkout';
 
 export const dynamic = 'force-dynamic';
 
 const resources = {
+  reviews: {
+    roles: ['operations', 'catalog'],
+    sql: `SELECT r.id,p.name AS product,r.rating,r.body,r.status,r.created_at FROM product_reviews r
+    JOIN products p ON p.id=r.product_id ORDER BY (r.status='pending') DESC,r.id DESC LIMIT 500`,
+  },
+  groups: {
+    roles: ['operations'],
+    sql: `SELECT g.name,COUNT(m.phone) AS members FROM customer_groups g
+    LEFT JOIN customer_group_members m ON m.group_name=g.name GROUP BY g.name ORDER BY g.name LIMIT 500`,
+  },
+  money: {
+    roles: ['finance'],
+    sql: 'SELECT name,opening,balance FROM money_account_balances ORDER BY name LIMIT 500',
+  },
+  transfers: {
+    roles: ['finance'],
+    sql: 'SELECT * FROM money_transfers ORDER BY id DESC LIMIT 500',
+  },
+  manual: {
+    roles: ['operations'],
+    sql: `SELECT o.id,o.customer_name,o.total,o.status,o.created_at FROM orders o
+    JOIN order_commerce c ON o.id=c.order_id WHERE c.channel='manual' ORDER BY o.created_at DESC LIMIT 500`,
+  },
+  suppliers: {
+    roles: ['catalog', 'finance'],
+    sql: 'SELECT name,phone,email,notes FROM suppliers ORDER BY name LIMIT 500',
+  },
+  activity: {
+    roles: [],
+    owner: true,
+    sql: 'SELECT actor,action,resource,created_at FROM activity_log ORDER BY id DESC LIMIT 500',
+  },
+  receivables: {
+    roles: ['finance'],
+    sql: `SELECT s.provider,COUNT(*) AS awaiting_payment,SUM(o.total) AS receivable
+    FROM shipments s JOIN orders o ON s.order_id=o.id JOIN order_commerce c ON c.order_id=o.id
+    WHERE o.status='delivered' AND c.payment_method='cod' AND c.payment_status='unpaid'
+    GROUP BY s.provider ORDER BY receivable DESC`,
+  },
   sales: {
     roles: ['operations', 'finance'],
     sql: `SELECT date(o.created_at,'+6 hours') AS day,
@@ -53,7 +93,7 @@ const resources = {
   },
   finance: {
     roles: ['finance'],
-    sql: 'SELECT id,kind,amount,description,created_at FROM ledger ORDER BY id DESC LIMIT 500',
+    sql: 'SELECT id,kind,amount,description,account,created_at FROM ledger ORDER BY id DESC LIMIT 500',
   },
   customers: {
     roles: ['operations'],
@@ -102,6 +142,20 @@ export async function GET(req, { params }) {
   try {
     const { db, error, resource, module, env } = await access(req, params);
     if (error) return error;
+    const phone = new URL(req.url).searchParams.get('phone');
+    if (module === 'customers' && phone !== null) {
+      if (!/^01[0-9]{9}$/.test(phone)) return problem('Invalid phone number');
+      const { results } = await db
+        .prepare(
+          'SELECT id,total,status,created_at FROM orders WHERE phone=? ORDER BY created_at DESC LIMIT 100',
+        )
+        .bind(phone)
+        .all();
+      return Response.json(
+        { phone, rows: results },
+        { headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     const { results } = await db.prepare(resource.sql).all();
     return Response.json(
       {
@@ -224,10 +278,92 @@ export async function POST(req, { params }) {
     let payload = { ok: true };
 
     switch (module) {
+      case 'reviews':
+        if (integer(b.id, 1) && ['published', 'hidden'].includes(b.status)) {
+          stmt = db
+            .prepare('UPDATE product_reviews SET status=? WHERE id=?')
+            .bind(b.status, Number(b.id));
+        }
+        break;
+      case 'groups': {
+        const name = value(b.name);
+        const phone = value(b.phone, 11);
+        if (!name || (phone && !/^01\d{9}$/.test(phone))) break;
+        if (!phone) {
+          stmt = db
+            .prepare('INSERT OR IGNORE INTO customer_groups VALUES(?)')
+            .bind(name);
+        } else if (b.action === 'remove') {
+          stmt = db
+            .prepare(
+              'DELETE FROM customer_group_members WHERE phone=? AND group_name=?',
+            )
+            .bind(phone, name);
+        } else {
+          stmt = db
+            .prepare(
+              `INSERT OR IGNORE INTO customer_group_members(phone,group_name)
+            SELECT ?,g.name FROM customer_groups g WHERE g.name=? AND EXISTS(SELECT 1 FROM orders WHERE phone=?)`,
+            )
+            .bind(phone, name, phone);
+        }
+        break;
+      }
+      case 'money':
+        if (value(b.name) && integer(b.opening, 0)) {
+          stmt = db
+            .prepare(
+              'INSERT OR IGNORE INTO money_accounts(name,opening) VALUES(?,?)',
+            )
+            .bind(value(b.name), Number(b.opening));
+        }
+        break;
+      case 'transfers':
+        if (
+          value(b.from_account) &&
+          value(b.to_account) &&
+          b.from_account !== b.to_account &&
+          integer(b.amount, 1)
+        ) {
+          stmt = db
+            .prepare(
+              `INSERT INTO money_transfers(from_account,to_account,amount)
+            SELECT name,?,? FROM money_account_balances WHERE name=? AND balance>=?
+            AND EXISTS(SELECT 1 FROM money_accounts WHERE name=?)`,
+            )
+            .bind(
+              value(b.to_account),
+              Number(b.amount),
+              value(b.from_account),
+              Number(b.amount),
+              value(b.to_account),
+            );
+        }
+        break;
       case 'pos':
-        return await placeOrder(db, b, 'pos');
-      case 'shipments':
-        return await shipment(db, env, b);
+      case 'manual':
+        return await placeOrder(db, b, module, null, identity);
+      case 'suppliers': {
+        const name = value(b.name),
+          phone = value(b.phone, 40),
+          email = value(b.email),
+          notes = value(b.notes, 500);
+        if (name && (!email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))) {
+          stmt = db
+            .prepare(
+              `INSERT INTO suppliers VALUES(?,?,?,?) ON CONFLICT(name) DO UPDATE SET
+            phone=excluded.phone,email=excluded.email,notes=excluded.notes`,
+            )
+            .bind(name, phone || null, email || null, notes || null);
+        }
+        break;
+      }
+      case 'shipments': {
+        const response = await shipment(db, env, b);
+        if (response.ok)
+          await activity(db, identity, 'updated', 'shipments').run();
+        return response;
+      }
       case 'returns':
         if (
           (b.action == null || b.action === 'request') &&
@@ -298,6 +434,11 @@ export async function POST(req, { params }) {
                 'INSERT INTO stock_movements(product_id,delta,source) SELECT ?,?,? WHERE changes()=1',
               )
               .bind(pid, delta, 'adjustment: ' + value(b.reason)),
+            db
+              .prepare(
+                'INSERT INTO activity_log(actor,action,resource) SELECT ?,?,? WHERE changes()>0',
+              )
+              .bind(identity.email, 'adjusted stock', 'product:' + pid),
           ]);
           return update.meta.changes
             ? Response.json(payload)
@@ -330,24 +471,46 @@ export async function POST(req, { params }) {
             );
         }
         break;
-      case 'finance':
-        if (
+      case 'finance': {
+        const account = value(b.account);
+        if (b.action === 'assign' && integer(b.id, 1) && account) {
+          stmt = db
+            .prepare(
+              `UPDATE ledger SET account=? WHERE id=? AND account IS NULL
+            AND EXISTS(SELECT 1 FROM money_accounts WHERE name=?)`,
+            )
+            .bind(account, Number(b.id), account);
+        } else if (
           ['income', 'expense'].includes(b.kind) &&
           integer(b.amount, 1) &&
           value(b.description, 500)
         ) {
           stmt = db
             .prepare(
-              'INSERT INTO ledger(kind,amount,description) VALUES(?,?,?)',
+              `INSERT INTO ledger(kind,amount,description,account) SELECT ?,?,?,?
+            WHERE ? IS NULL OR EXISTS(SELECT 1 FROM money_accounts WHERE name=?)`,
             )
-            .bind(b.kind, Number(b.amount), value(b.description, 500));
+            .bind(
+              b.kind,
+              Number(b.amount),
+              value(b.description, 500),
+              account || null,
+              account || null,
+              account || null,
+            );
         }
         break;
+      }
       case 'coupons': {
         const code = value(b.code, 24).toUpperCase();
+        const kind = b.kind || 'fixed';
+        const cap =
+          b.usage_limit === '' || b.usage_limit == null ? null : b.usage_limit;
         if (
           /^[A-Z0-9-]{2,24}$/.test(code) &&
-          integer(b.amount, 1) &&
+          ['fixed', 'percent'].includes(kind) &&
+          integer(b.amount, 1, kind === 'percent' ? 100 : 100000000) &&
+          (cap === null || integer(cap, 1)) &&
           integer(b.minimum) &&
           /^\d{4}-\d{2}-\d{2}$/.test(b.expires) &&
           Number.isFinite(Date.parse(b.expires)) &&
@@ -356,8 +519,9 @@ export async function POST(req, { params }) {
         ) {
           stmt = db
             .prepare(
-              `INSERT INTO coupons VALUES(?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET
-            amount=excluded.amount,minimum=excluded.minimum,expires=excluded.expires,enabled=excluded.enabled`,
+              `INSERT INTO coupons(code,amount,minimum,expires,enabled,kind,usage_limit)
+            VALUES(?,?,?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET amount=excluded.amount,minimum=excluded.minimum,
+            expires=excluded.expires,enabled=excluded.enabled,kind=excluded.kind,usage_limit=excluded.usage_limit`,
             )
             .bind(
               code,
@@ -365,6 +529,8 @@ export async function POST(req, { params }) {
               Number(b.minimum),
               b.expires,
               Number(b.enabled),
+              kind,
+              cap === null ? null : Number(cap),
             );
         }
         break;
@@ -392,13 +558,8 @@ export async function POST(req, { params }) {
         }
         break;
       case 'setup': {
-        const setting = value(b.value, 150);
-        if (
-          (b.key === 'delivery_fee' && integer(setting, 0, 5000)) ||
-          (b.key === 'support_email' &&
-            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(setting)) ||
-          (b.key === 'store_name' && setting)
-        ) {
+        const setting = typeof b.value === 'string' ? b.value.trim() : null;
+        if (validStoreSetting(b.key, setting)) {
           stmt = db
             .prepare(
               'INSERT INTO store_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
@@ -438,7 +599,15 @@ export async function POST(req, { params }) {
     }
 
     if (!stmt) return problem('Check the required fields');
-    const result = await stmt.run();
+    const [result] = await db.batch([
+      stmt,
+      db
+        .prepare(
+          `INSERT INTO activity_log(actor,action,resource)
+      SELECT ?,?,? WHERE changes()>0`,
+        )
+        .bind(identity.email, 'updated', module),
+    ]);
     return result.meta.changes
       ? Response.json(payload, { headers: { 'Cache-Control': 'no-store' } })
       : problem('No eligible record was changed', 409);

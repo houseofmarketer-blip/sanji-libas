@@ -1,7 +1,10 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { measurements, productSizes } from '../../lib/catalog';
+import { measurements, productSizes, productColors } from '../../lib/catalog';
+
+import { storeFields } from '../../lib/store-settings';
+import { exportCsv } from '../../lib/csv';
 
 const statusOptions = ['booked', 'in transit', 'delivered', 'returned'];
 
@@ -23,6 +26,46 @@ export const modules = {
       ['provider', 'Courier'],
       ['tracking', 'Tracking code'],
       ['status', 'Status', statusOptions],
+    ],
+  },
+  Reviews: { path: 'reviews', roles: ['operations', 'catalog'] },
+  'Customer Groups': {
+    path: 'groups',
+    roles: ['operations'],
+    fields: [
+      ['name', 'Group name'],
+      ['phone', 'Customer phone (optional)', 'tel'],
+      ['action', 'Membership action', ['add', 'remove']],
+    ],
+  },
+  'Money Accounts': {
+    path: 'money',
+    roles: ['finance'],
+    fields: [
+      ['name', 'Account name'],
+      ['opening', 'Opening balance (৳)', 'number'],
+    ],
+  },
+  Transfers: {
+    path: 'transfers',
+    roles: ['finance'],
+    fields: [
+      ['from_account', 'From account'],
+      ['to_account', 'To account'],
+      ['amount', 'Amount (৳)', 'number'],
+    ],
+  },
+  'Manual Orders': { path: 'manual', roles: ['operations'] },
+  'Courier Receivables': { path: 'receivables', roles: ['finance'] },
+  'Activity Log': { path: 'activity', roles: [] },
+  Suppliers: {
+    path: 'suppliers',
+    roles: ['catalog', 'finance'],
+    fields: [
+      ['name', 'Supplier name'],
+      ['phone', 'Phone', 'tel'],
+      ['email', 'Email', 'email'],
+      ['notes', 'Notes'],
     ],
   },
   'Point of Sale': { path: 'pos', roles: ['operations'] },
@@ -73,6 +116,7 @@ export const modules = {
       ['kind', 'Type', ['income', 'expense']],
       ['amount', 'Amount (৳)', 'number'],
       ['description', 'Description'],
+      ['account', 'Money account (optional)'],
     ],
   },
   Reports: { path: 'reports', roles: ['operations', 'finance', 'catalog'] },
@@ -82,7 +126,9 @@ export const modules = {
     roles: ['operations'],
     fields: [
       ['code', 'Code'],
-      ['amount', 'Discount (৳)', 'number'],
+      ['kind', 'Discount type', ['fixed', 'percent']],
+      ['amount', 'Discount amount or percentage', 'number'],
+      ['usage_limit', 'Maximum uses (optional)', 'number'],
       ['minimum', 'Minimum spend (৳)', 'number'],
       ['expires', 'Expires', 'date'],
       ['enabled', 'Enabled', ['1', '0']],
@@ -103,8 +149,8 @@ export const modules = {
     path: 'setup',
     roles: [],
     fields: [
-      ['key', 'Setting', ['store_name', 'support_email', 'delivery_fee']],
-      ['value', 'Value'],
+      ['key', 'Setting', Object.keys(storeFields)],
+      ['value', 'Value (clear the field to remove a setting)', 'textarea'],
     ],
   },
   Organization: {
@@ -118,7 +164,7 @@ export const modules = {
   },
 };
 
-function SalesForm({ products, onSubmit, busy, onError }) {
+function SalesForm({ products, onSubmit, busy, onError, manual }) {
   const [lines, setLines] = useState([]);
   const [productId, setProductId] = useState('');
   const [key, setKey] = useState('');
@@ -143,6 +189,7 @@ function SalesForm({ products, onSubmit, busy, onError }) {
       {
         id: product.id,
         size: size || options[0],
+        color: data.color,
         quantity,
         measurements: Object.fromEntries(
           measurements.map((field) => [field, data[field]]),
@@ -211,6 +258,16 @@ function SalesForm({ products, onSubmit, busy, onError }) {
                   />
                 </label>
               ))}
+            {productColors(product).length > 0 && (
+              <label>
+                Color
+                <select name="color">
+                  {productColors(product).map((color) => (
+                    <option key={color}>{color}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label>
               Quantity
               <input
@@ -263,7 +320,15 @@ function SalesForm({ products, onSubmit, busy, onError }) {
           Phone
           <input name="phone" type="tel" required pattern="01[0-9]{9}" />
         </label>
-        <button disabled={!lines.length || busy}>Record cash sale</button>
+        {manual && (
+          <label>
+            Complete delivery address
+            <input name="address" required minLength={8} maxLength={500} />
+          </label>
+        )}
+        <button disabled={!lines.length || busy}>
+          {manual ? 'Create COD order' : 'Record cash sale'}
+        </button>
       </form>
     </>
   );
@@ -280,6 +345,8 @@ export default function Operations({
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(null);
+  const [history, setHistory] = useState(null);
+  const [term, setTerm] = useState('');
   const config = modules[tab];
   const endpoint = '/api/admin/operations/' + config.path;
   useEffect(() => {
@@ -332,60 +399,98 @@ export default function Operations({
   }
 
   const action =
-    config.path === 'returns'
-      ? (row) =>
-          row.status === 'requested' && (
-            <>
-              <button
-                disabled={busy}
-                onClick={() =>
-                  mutate({ action: 'received', order_id: row.order_id })
-                }
-              >
-                Receive and restock
-              </button>{' '}
-              <button
-                disabled={busy}
-                onClick={() =>
-                  mutate({ action: 'rejected', order_id: row.order_id })
-                }
-              >
-                Reject
-              </button>
-            </>
-          )
-      : config.path === 'purchases'
+    config.path === 'reviews'
+      ? (row) => (
+          <>
+            <button
+              disabled={busy || row.status === 'published'}
+              onClick={() => mutate({ id: row.id, status: 'published' })}
+            >
+              Publish review
+            </button>
+            <button
+              disabled={busy || row.status === 'hidden'}
+              onClick={() => mutate({ id: row.id, status: 'hidden' })}
+            >
+              Hide review
+            </button>
+          </>
+        )
+      : config.path === 'returns'
         ? (row) =>
-            row.status === 'ordered' && (
-              <button
-                disabled={busy}
-                onClick={() => mutate({ action: 'receive', id: row.id })}
-              >
-                Receive stock
-              </button>
+            row.status === 'requested' && (
+              <>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    mutate({ action: 'received', order_id: row.order_id })
+                  }
+                >
+                  Receive and restock
+                </button>{' '}
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    mutate({ action: 'rejected', order_id: row.order_id })
+                  }
+                >
+                  Reject
+                </button>
+              </>
             )
-        : config.path === 'organization'
-          ? (row) => (
-              <button
-                disabled={busy}
-                onClick={() => mutate({ action: 'revoke', email: row.email })}
-              >
-                Revoke access
-              </button>
-            )
-          : ['coupons', 'marketing', 'setup', 'variants', 'shipments'].includes(
-                config.path,
+        : config.path === 'purchases'
+          ? (row) =>
+              row.status === 'ordered' && (
+                <button
+                  disabled={busy}
+                  onClick={() => mutate({ action: 'receive', id: row.id })}
+                >
+                  Receive stock
+                </button>
               )
+          : config.path === 'organization'
             ? (row) => (
                 <button
                   disabled={busy}
-                  onClick={() => setSelected({ ...row, product_id: row.id })}
+                  onClick={() => mutate({ action: 'revoke', email: row.email })}
                 >
-                  Edit
+                  Revoke access
                 </button>
               )
-            : null;
+            : [
+                  'coupons',
+                  'marketing',
+                  'setup',
+                  'variants',
+                  'shipments',
+                  'suppliers',
+                ].includes(config.path)
+              ? (row) => (
+                  <button
+                    disabled={busy}
+                    onClick={() => setSelected({ ...row, product_id: row.id })}
+                  >
+                    Edit
+                  </button>
+                )
+              : null;
+  const visible = (data?.rows || []).filter((row) =>
+    Object.values(row).some((value) =>
+      String(value ?? '')
+        .toLowerCase()
+        .includes(term.toLowerCase()),
+    ),
+  );
   const columns = Object.keys(data?.rows[0] || {});
+  async function customerHistory(phone) {
+    try {
+      setHistory(
+        await request(endpoint + '?phone=' + encodeURIComponent(phone)),
+      );
+    } catch (err) {
+      setError(err.message);
+    }
+  }
   return (
     <section className="sl-form-card module">
       {message && (
@@ -412,12 +517,13 @@ export default function Operations({
           <button disabled={busy}>Book with Steadfast</button>
         </form>
       )}
-      {config.path === 'pos' && (
+      {['pos', 'manual'].includes(config.path) && (
         <SalesForm
           products={products}
           onSubmit={mutate}
           busy={busy}
           onError={setError}
+          manual={config.path === 'manual'}
         />
       )}
       {config.fields && (
@@ -448,14 +554,32 @@ export default function Operations({
               ) : Array.isArray(type) ? (
                 <select name={name} defaultValue={selected?.[name] ?? type[0]}>
                   {type.map((option) => (
-                    <option key={option}>{option}</option>
+                    <option key={option} value={option}>
+                      {name === 'key' ? storeFields[option] : option}
+                    </option>
                   ))}
                 </select>
+              ) : type === 'textarea' ? (
+                <textarea
+                  name={name}
+                  defaultValue={selected?.[name] ?? ''}
+                  rows={4}
+                  maxLength={8000}
+                />
               ) : (
                 <input
                   name={name}
                   type={type || 'text'}
-                  required={name !== 'sizes'}
+                  required={
+                    ![
+                      'sizes',
+                      'usage_limit',
+                      'notes',
+                      'phone',
+                      'email',
+                      'account',
+                    ].includes(name)
+                  }
                   defaultValue={selected?.[name] ?? ''}
                 />
               )}
@@ -475,6 +599,50 @@ export default function Operations({
           )}
         </form>
       )}
+      {data?.rows.length > 0 && (
+        <div className="module-form">
+          <label>
+            Search {tab.toLowerCase()}
+            <input
+              value={term}
+              onChange={(event) => setTerm(event.target.value)}
+            />
+          </label>
+          {[
+            'finance',
+            'receivables',
+            'reports',
+            'sales',
+            'purchases',
+            'returns',
+            'money',
+            'transfers',
+          ].includes(config.path) && (
+            <button
+              type="button"
+              disabled={!visible.length}
+              onClick={() => exportCsv('sanji-libas-' + config.path, visible)}
+            >
+              Export CSV
+            </button>
+          )}
+        </div>
+      )}
+      {history && (
+        <section className="sl-form-card">
+          <h3>Purchase history · {history.phone}</h3>
+          <button type="button" onClick={() => setHistory(null)}>
+            Close history
+          </button>
+          <ul>
+            {history.rows.map((order) => (
+              <li key={order.id}>
+                #{order.id} · ৳{order.total} · {order.status}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       {data?.rows.length ? (
         <div className="module-table">
           <table>
@@ -483,16 +651,23 @@ export default function Operations({
                 {columns.map((col) => (
                   <th key={col}>{col.replaceAll('_', ' ')}</th>
                 ))}
-                {action && <th>Actions</th>}
+                {(action || config.path === 'customers') && <th>Actions</th>}
               </tr>
             </thead>
             <tbody>
-              {data.rows.map((row, index) => (
+              {visible.map((row, index) => (
                 <tr key={index}>
                   {columns.map((col) => (
                     <td key={col}>{row[col] ?? '—'}</td>
                   ))}
                   {action && <td>{action(row)}</td>}
+                  {config.path === 'customers' && (
+                    <td>
+                      <button onClick={() => customerHistory(row.phone)}>
+                        Purchase history
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>

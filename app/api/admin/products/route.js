@@ -1,4 +1,4 @@
-import { authorize, problem } from '../../../../lib/admin';
+import { activity, authorize, problem } from '../../../../lib/admin';
 import { mergeDetails } from '../../../../lib/catalog';
 
 export const dynamic = 'force-dynamic';
@@ -29,10 +29,11 @@ export async function GET(req) {
     }
     const { results } = await db
       .prepare(
-        `SELECT p.id,p.name,p."group",p.category,p.price,p.stock,p.active,
+        `SELECT p.id,p.name,p."group",p.category,COALESCE(p.sale_price,p.price) AS price,p.stock,p.active,p.archived_at,p.sku,
+      CASE WHEN json_valid(d.data) THEN COALESCE(NULLIF(json_extract(d.data,'$.color'),''),p.color) ELSE p.color END AS color,
       CASE WHEN json_valid(d.data) THEN json_extract(d.data,'$.sizes') END AS sizes
       FROM products p LEFT JOIN product_details d ON p.id=d.product_id
-      WHERE (?<>'operations' OR p.active=1) ORDER BY p.id DESC LIMIT 500`,
+      WHERE (?<>'operations' OR (p.active=1 AND p.archived_at IS NULL)) ORDER BY p.id DESC LIMIT 500`,
       )
       .bind(identity.role)
       .all();
@@ -44,9 +45,29 @@ export async function GET(req) {
 
 export async function POST(req) {
   try {
-    const { db, error } = await authorize(req, ['catalog']);
+    const { db, error, identity } = await authorize(req, ['catalog']);
     if (error) return error;
     const p = await req.json();
+    if (p && ['archive', 'restore'].includes(p.action)) {
+      if (!Number.isSafeInteger(p.id) || p.id < 1)
+        return problem('Invalid product ID');
+      const archival =
+        p.action === 'archive'
+          ? 'UPDATE products SET active=0,archived_at=CURRENT_TIMESTAMP WHERE id=? AND archived_at IS NULL'
+          : 'UPDATE products SET archived_at=NULL WHERE id=? AND archived_at IS NOT NULL';
+      const [changed] = await db.batch([
+        db.prepare(archival).bind(p.id),
+        db
+          .prepare(
+            'INSERT INTO activity_log(actor,action,resource) SELECT ?,?,? WHERE changes()>0',
+          )
+          .bind(identity.email, p.action, 'product:' + p.id),
+      ]);
+
+      return changed.meta.changes
+        ? Response.json({ ok: true })
+        : problem('Product is already in that state or was not found', 409);
+    }
     if (
       !p ||
       !['name', 'group', 'category'].every(
@@ -83,12 +104,42 @@ export async function POST(req) {
       'meta_title',
       'meta_description',
       'meta_image',
+      'size_guide',
     ]) {
       const v = p[k] ?? '';
       if (typeof v !== 'string' || v.length > 4000)
         return problem('Invalid additional product information');
       extra[k] = v;
     }
+    const gallery = p.galleryImages ?? [];
+    if (
+      !Array.isArray(gallery) ||
+      gallery.length > 6 ||
+      gallery.some(
+        (image) =>
+          typeof image !== 'string' ||
+          image.length > 200000 ||
+          !/^data:image\/(webp|png|jpeg);base64,[A-Za-z0-9+/]+={0,2}$/.test(
+            image,
+          ),
+      )
+    ) {
+      return problem('Upload up to six compressed gallery images');
+    }
+    const optionalPrice = (value) =>
+      value == null ||
+      (Number.isSafeInteger(value) && value >= 0 && value <= 100000000);
+    if (
+      !optionalPrice(p.sale_price) ||
+      (p.sale_price != null && p.sale_price > p.price) ||
+      !optionalPrice(p.purchase_cost) ||
+      ['sku', 'barcode'].some(
+        (key) =>
+          p[key] != null && (typeof p[key] !== 'string' || p[key].length > 80),
+      )
+    )
+      return problem('Invalid pricing, SKU or barcode');
+    extra.galleryImages = gallery;
     const details = JSON.stringify(extra);
     const values = [
       p.name.trim(),
@@ -97,6 +148,10 @@ export async function POST(req) {
       p.price,
       p.image,
       p.active,
+      p.sale_price ?? null,
+      p.purchase_cost ?? null,
+      p.sku?.trim() || null,
+      p.barcode?.trim() || null,
     ];
     if (p.id) {
       if (!Number.isSafeInteger(p.id) || p.id < 1)
@@ -108,8 +163,8 @@ export async function POST(req) {
       const statements = [
         db
           .prepare(
-            `UPDATE products SET name=?,"group"=?,category=?,price=?,image=?,active=?,
-          stock=CASE WHEN ? THEN ? ELSE stock END WHERE id=? AND (?=0 OR stock=?)`,
+            `UPDATE products SET name=?,"group"=?,category=?,price=?,image=?,active=?,sale_price=?,purchase_cost=?,sku=?,barcode=?,
+          stock=CASE WHEN ? THEN ? ELSE stock END WHERE id=? AND archived_at IS NULL AND (?=0 OR stock=?)`,
           )
           .bind(
             ...values,
@@ -135,6 +190,17 @@ export async function POST(req) {
             )
             .bind(p.id, p.stock - p.originalStock),
         );
+      statements.push(
+        db
+          .prepare(
+            'INSERT INTO activity_log(actor,action,resource) SELECT ?,?,? WHERE changes()>0',
+          )
+          .bind(
+            identity.email,
+            p.active ? 'saved published product' : 'saved draft product',
+            'product:' + p.id,
+          ),
+      );
       const [update] = await db.batch(statements);
       if (!update.meta.changes)
         return problem(
@@ -145,7 +211,7 @@ export async function POST(req) {
       await db.batch([
         db
           .prepare(
-            'INSERT INTO products(name,"group",category,price,image,active,stock) VALUES(?,?,?,?,?,?,?)',
+            'INSERT INTO products(name,"group",category,price,image,active,sale_price,purchase_cost,sku,barcode,stock) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
           )
           .bind(...values, p.stock),
         db
@@ -153,11 +219,19 @@ export async function POST(req) {
             'INSERT INTO product_details(product_id,data) VALUES(last_insert_rowid(),?)',
           )
           .bind(details),
+        activity(
+          db,
+          identity,
+          p.active ? 'published product' : 'created draft',
+          p.name.trim(),
+        ),
       ]);
     }
     return Response.json({ ok: true });
   } catch (error) {
     if (error instanceof SyntaxError) return problem('Invalid request');
+    if (String(error).includes('UNIQUE constraint failed'))
+      return problem('That SKU or barcode is already used', 409);
     return problem('Unable to save product', 500);
   }
 }

@@ -1,6 +1,8 @@
 'use client';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import Operations, { modules } from './operations';
+import Dashboard from './dashboard';
+import { exportCsv } from '../../lib/csv';
 const catalog = {
   Women: [
     'Three Piece',
@@ -29,20 +31,49 @@ const navigation = [
   [
     'Operations',
     'Sales & Fulfillment',
-    ['Sales', 'Orders', 'Returns', 'Shipments', 'Point of Sale'],
+    [
+      'Sales',
+      'Orders',
+      'Manual Orders',
+      'Returns',
+      'Shipments',
+      'Point of Sale',
+    ],
   ],
   [
     '',
     'Products & Stock',
-    ['Products', 'Categories', 'Brands', 'Variants', 'Inventory', 'Purchases'],
+    [
+      'Products',
+      'Categories',
+      'Brands',
+      'Variants',
+      'Inventory',
+      'Purchases',
+      'Suppliers',
+    ],
   ],
-  ['Finance & Insights', 'Financials', ['Finance', 'Reports']],
+  [
+    'Finance & Insights',
+    'Financials',
+    [
+      'Finance',
+      'Money Accounts',
+      'Transfers',
+      'Courier Receivables',
+      'Reports',
+    ],
+  ],
   [
     'Business & Growth',
     'Customers & Growth',
-    ['Customers', 'Coupons', 'Marketing'],
+    ['Customers', 'Customer Groups', 'Reviews', 'Coupons', 'Marketing'],
   ],
-  ['Administration', 'Store & Team', ['Store Setup', 'Organization']],
+  [
+    'Administration',
+    'Store & Team',
+    ['Store Setup', 'Organization', 'Activity Log'],
+  ],
 ];
 const empty = {
   name: '',
@@ -58,6 +89,12 @@ const empty = {
   tags: '',
   sizes: '',
   color: '',
+  galleryImages: [],
+  sale_price: null,
+  purchase_cost: null,
+  sku: '',
+  barcode: '',
+  size_guide: '',
   fabric: '',
   meta_title: '',
   meta_description: '',
@@ -85,7 +122,8 @@ export default function Admin() {
     [profile, Profile] = useState(false),
     [identity, setIdentity] = useState(null),
     [categories, setCategories] = useState([]),
-    [brands, setBrands] = useState([]);
+    [brands, setBrands] = useState([]),
+    [global, setGlobal] = useState(null);
   const steps = [
     'Basics',
     'Pricing',
@@ -95,12 +133,11 @@ export default function Admin() {
     'Review',
   ];
   const adminRequest = useCallback(
-    async (path, method = 'GET', body) => {
+    async (path, method = 'GET', body, credentials) => {
       const r = await fetch(path, {
         method,
         headers: {
-          Authorization:
-            'Basic ' + btoa(email.trim().toLowerCase() + ':' + token),
+          ...(credentials ? { Authorization: credentials } : {}),
           'Content-Type': 'application/json',
         },
         ...(body ? { body: JSON.stringify(body) } : {}),
@@ -109,7 +146,7 @@ export default function Admin() {
       if (!r.ok) throw Error(data.error || 'Request failed');
       return data;
     },
-    [email, token],
+    [],
   );
   const request = (method = 'GET', body) =>
     adminRequest('/api/admin/products', method, body);
@@ -126,11 +163,49 @@ export default function Admin() {
       : name === 'Products'
         ? identity?.role === 'catalog'
         : modules[name]?.roles.includes(identity?.role));
+  const displayedOrders = orders.filter(
+    (order) =>
+      (filter === 'all' || order.status === filter) &&
+      [order.id, order.customer_name, order.phone].some((value) =>
+        String(value ?? '')
+          .toLowerCase()
+          .includes(term.toLowerCase()),
+      ),
+  );
   const collections = { ...catalog };
   for (const row of categories)
     collections[row.collection] = [
       ...new Set([...(collections[row.collection] || []), row.name]),
     ];
+  async function globalSearch(event) {
+    event.preventDefault();
+    M('');
+    try {
+      const q = new FormData(event.currentTarget).get('q');
+      setGlobal(
+        await adminRequest('/api/admin/search?q=' + encodeURIComponent(q)),
+      );
+    } catch (error) {
+      setGlobal(null);
+      M(error.message);
+    }
+  }
+  async function editProduct(id) {
+    try {
+      const product = await adminRequest('/api/admin/products?id=' + id);
+      if (product.archived_at) {
+        M('Restore this product to edit it');
+        return;
+      }
+      setGlobal(null);
+      S('Products');
+      F({ ...product, originalStock: product.stock });
+      Step(0);
+      window.scrollTo(0, 0);
+    } catch (error) {
+      M(error.message);
+    }
+  }
   async function refreshProducts() {
     I(await request());
   }
@@ -187,43 +262,109 @@ export default function Admin() {
   ];
   const label = (s) =>
     s.replaceAll('_', ' ').replace(/^./, (x) => x.toUpperCase());
+  async function start(account) {
+    setIdentity(account);
+    L(true);
+    M('');
+    await refreshProducts();
+    if (['owner', 'catalog'].includes(account.role)) await loadTaxonomy();
+    if (['owner', 'operations'].includes(account.role)) await refreshOrders();
+  }
   async function load() {
     try {
-      const account = await adminRequest('/api/admin/session');
-      setIdentity(account);
-      L(true);
-      M('');
-      await refreshProducts();
-      if (['owner', 'catalog'].includes(account.role)) await loadTaxonomy();
-      if (['owner', 'operations'].includes(account.role)) await refreshOrders();
-    } catch (e) {
-      M(e.message);
+      const account = await adminRequest(
+        '/api/admin/session',
+        'POST',
+        null,
+        'Basic ' + btoa(email.trim().toLowerCase() + ':' + token),
+      );
+      T('');
+      await start(account);
+    } catch (error) {
+      M(error.message);
     }
+  }
+  useEffect(() => {
+    let active = true;
+    adminRequest('/api/admin/session')
+      .then((account) => {
+        if (active) return start(account);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [adminRequest]);
+  async function signOut() {
+    try {
+      await adminRequest('/api/admin/session', 'DELETE');
+      T('');
+      E('');
+      H(false);
+      L(false);
+      I([]);
+      O([]);
+      D(null);
+      F(empty);
+      S('Dashboard');
+      Profile(false);
+      setIdentity(null);
+      setGlobal(null);
+    } catch (error) {
+      M(error.message);
+    }
+  }
+  async function compressImage(file, gallery = false) {
+    if (
+      !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
+      file.size > 10000000
+    )
+      throw Error('Choose a JPG, PNG or WebP under 10 MB');
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(
+      1,
+      (gallery ? 900 : 1200) / Math.max(bitmap.width, bitmap.height),
+    );
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(bitmap.width * scale));
+    canvas.height = Math.max(1, Math.round(bitmap.height * scale));
+    canvas
+      .getContext('2d')
+      .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const data = canvas.toDataURL('image/webp', gallery ? 0.64 : 0.75);
+    if (data.length > (gallery ? 200000 : 900000))
+      throw Error('Image too large after compression');
+    return data;
   }
   async function uploadImage(file) {
     if (!file) return;
     try {
-      if (
-        !['image/jpeg', 'image/png', 'image/webp'].includes(file.type) ||
-        file.size > 10000000
-      )
-        throw Error('Choose a JPG, PNG or WebP under 10 MB');
-      const bitmap = await createImageBitmap(file);
-      const scale = Math.min(1, 1200 / Math.max(bitmap.width, bitmap.height));
-      const canvas = document.createElement('canvas');
-      canvas.width = Math.max(1, Math.round(bitmap.width * scale));
-      canvas.height = Math.max(1, Math.round(bitmap.height * scale));
-      canvas
-        .getContext('2d')
-        .drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      bitmap.close();
-      const data = canvas.toDataURL('image/webp', 0.75);
-      if (data.length > 900000)
-        throw Error('Image too large after compression');
-      F((old) => ({ ...old, image: data }));
+      const image = await compressImage(file);
+      F((old) => ({ ...old, image }));
       M('Image selected. Save product to publish it.');
-    } catch (e) {
-      M(e.message);
+    } catch (error) {
+      M(error.message);
+    }
+  }
+  async function uploadGallery(files) {
+    if (!files?.length) return;
+    Busy(true);
+    try {
+      const existing = form.galleryImages || [];
+      if (existing.length + files.length > 6)
+        throw Error('Choose up to six gallery images');
+      const gallery = [];
+      for (const file of files) gallery.push(await compressImage(file, true));
+      F((old) => ({
+        ...old,
+        galleryImages: [...(old.galleryImages || []), ...gallery],
+      }));
+      M('Gallery images added. Save product to publish them.');
+    } catch (error) {
+      M(error.message);
+    } finally {
+      Busy(false);
     }
   }
   async function save(e, active = form.active) {
@@ -239,7 +380,7 @@ export default function Admin() {
       await request('POST', { ...form, active });
       F(empty);
       Step(0);
-      await load();
+      await refreshProducts();
       M('Product saved successfully');
     } catch (e) {
       M(e.message);
@@ -561,7 +702,7 @@ export default function Admin() {
               </button>
               {profile && (
                 <>
-                  <p>{email}</p>
+                  <p>{identity?.email}</p>
                   <button
                     onClick={() => {
                       S('Settings');
@@ -570,22 +711,7 @@ export default function Admin() {
                   >
                     Profile
                   </button>
-                  <button
-                    onClick={() => {
-                      T('');
-                      E('');
-                      H(false);
-                      L(false);
-                      I([]);
-                      O([]);
-                      D(null);
-                      F(empty);
-                      S('Dashboard');
-                      Profile(false);
-                    }}
-                  >
-                    Sign out
-                  </button>
+                  <button onClick={signOut}>Sign out</button>
                 </>
               )}
             </div>
@@ -603,46 +729,73 @@ export default function Admin() {
                   Sanji Libas / <b>{tab}</b>
                 </span>
               </div>
-              <button
-                onClick={() => {
-                  T('');
-                  E('');
-                  H(false);
-                  L(false);
-                  I([]);
-                  O([]);
-                  D(null);
-                  F(empty);
-                  S('Dashboard');
-                }}
-              >
-                Sign out
-              </button>
+              {(canSee('Products') || canSee('Orders')) && (
+                <form className="global-search" onSubmit={globalSearch}>
+                  <input
+                    name="q"
+                    aria-label="Search products, orders or customers"
+                    placeholder="Search store records"
+                    required
+                    minLength={2}
+                    maxLength={100}
+                  />
+                  <button>Search</button>
+                </form>
+              )}
+              <button onClick={signOut}>Sign out</button>
             </div>
             <div className="sl-content">
+              {global && (
+                <section className="sl-form-card admin-search-results">
+                  <h3>Search results</h3>
+                  <button type="button" onClick={() => setGlobal(null)}>
+                    Close search
+                  </button>
+                  {!global.products.length &&
+                    !global.orders.length &&
+                    !global.customers.length && <p>No matching records.</p>}
+                  {global.products.map((row) => (
+                    <p key={row.id}>
+                      <button onClick={() => editProduct(row.id)}>
+                        {row.name} · {row.stock} in stock
+                      </button>
+                    </p>
+                  ))}
+                  {global.orders.map((row) => (
+                    <p key={row.id}>
+                      <button
+                        onClick={() => {
+                          S('Orders');
+                          setGlobal(null);
+                          openOrder(row.id);
+                        }}
+                      >
+                        Order #{row.id} · {row.customer_name}
+                      </button>
+                    </p>
+                  ))}
+                  {global.customers.map((row) => (
+                    <p key={row.phone}>
+                      <button
+                        onClick={() => {
+                          S('Orders');
+                          B('all');
+                          U(row.phone);
+                          D(null);
+                          setGlobal(null);
+                          refreshOrders();
+                        }}
+                      >
+                        {row.name} · {row.orders} orders
+                      </button>
+                    </p>
+                  ))}
+                </section>
+              )}
               <h2>{tab}</h2>
               {tab === 'Dashboard' ? (
                 <>
-                  <p>Welcome to your store management portal.</p>
-                  <div className="sl-stats">
-                    {[
-                      ['Catalog products', items.length],
-                      ['Published', items.filter((p) => p.active).length],
-                      [
-                        'Stock units',
-                        items.reduce((a, p) => a + Number(p.stock || 0), 0),
-                      ],
-                      [
-                        'Out of stock',
-                        items.filter((p) => Number(p.stock) === 0).length,
-                      ],
-                    ].map(([k, v]) => (
-                      <div key={k}>
-                        <small>{k}</small>
-                        <h2>{v}</h2>
-                      </div>
-                    ))}
-                  </div>
+                  <Dashboard request={adminRequest} />
                   {canSee('Products') && (
                     <button onClick={() => S('Products')}>
                       Manage products
@@ -808,6 +961,45 @@ export default function Admin() {
                             />
                           </label>
                           <label>
+                            Gallery images
+                            <input
+                              aria-label="Gallery images"
+                              type="file"
+                              multiple
+                              accept="image/jpeg,image/png,image/webp"
+                              disabled={busy}
+                              onChange={(event) =>
+                                uploadGallery(
+                                  Array.from(event.target.files || []),
+                                )
+                              }
+                            />
+                          </label>
+                          <div className="admin-gallery">
+                            {(form.galleryImages || []).map((image, index) => (
+                              <div key={index}>
+                                <img
+                                  src={image}
+                                  alt={'Gallery image ' + (index + 1)}
+                                />
+                                <button
+                                  type="button"
+                                  disabled={busy}
+                                  onClick={() =>
+                                    F((old) => ({
+                                      ...old,
+                                      galleryImages: old.galleryImages.filter(
+                                        (_, i) => i !== index,
+                                      ),
+                                    }))
+                                  }
+                                >
+                                  Remove
+                                </button>
+                              </div>
+                            ))}
+                          </div>
+                          <label>
                             YouTube video URL
                             <input
                               value={form.video || ''}
@@ -818,17 +1010,47 @@ export default function Admin() {
                           </label>
                         </>
                       ) : step === 1 ? (
-                        <label>
-                          Regular price (৳)
-                          <input
-                            type="number"
-                            min="0"
-                            value={form.price}
-                            onChange={(e) =>
-                              F({ ...form, price: Number(e.target.value) })
-                            }
-                          />
-                        </label>
+                        <>
+                          {[
+                            ['price', 'Regular price (৳)'],
+                            ['sale_price', 'Sale price (৳)'],
+                            ['purchase_cost', 'Purchase cost (৳)'],
+                          ].map(([key, label]) => (
+                            <label key={key}>
+                              {label}
+                              <input
+                                type="number"
+                                min="0"
+                                required={key === 'price'}
+                                value={form[key] ?? ''}
+                                onChange={(e) =>
+                                  F({
+                                    ...form,
+                                    [key]:
+                                      e.target.value === '' && key !== 'price'
+                                        ? null
+                                        : Number(e.target.value),
+                                  })
+                                }
+                              />
+                            </label>
+                          ))}
+                          {[
+                            ['sku', 'SKU'],
+                            ['barcode', 'Barcode'],
+                          ].map(([key, label]) => (
+                            <label key={key}>
+                              {label}
+                              <input
+                                maxLength={80}
+                                value={form[key] || ''}
+                                onChange={(e) =>
+                                  F({ ...form, [key]: e.target.value })
+                                }
+                              />
+                            </label>
+                          ))}
+                        </>
                       ) : step === 2 ? (
                         <label>
                           Stock quantity
@@ -845,7 +1067,8 @@ export default function Admin() {
                         <>
                           {[
                             ['sizes', 'Sizes'],
-                            ['color', 'Colors'],
+                            ['color', 'Colors (comma separated)'],
+                            ['size_guide', 'Size guide'],
                             ['fabric', 'Fabric'],
                           ].map(([k, v]) => (
                             <label key={k}>
@@ -971,24 +1194,35 @@ export default function Admin() {
                             <td>{p.name}</td>
                             <td>{p.price}</td>
                             <td>{p.stock}</td>
-                            <td>{p.active ? 'Published' : 'Draft'}</td>
+                            <td>
+                              {p.archived_at
+                                ? 'Archived'
+                                : p.active
+                                  ? 'Published'
+                                  : 'Draft'}
+                            </td>
                             <td>
                               <button
+                                type="button"
                                 onClick={async () => {
                                   try {
-                                    const product = await adminRequest(
-                                      '/api/admin/products?id=' + p.id,
-                                    );
-                                    F({
-                                      ...product,
-                                      originalStock: product.stock,
+                                    await request('POST', {
+                                      id: p.id,
+                                      action: p.archived_at
+                                        ? 'restore'
+                                        : 'archive',
                                     });
-                                    Step(0);
-                                    window.scrollTo(0, 0);
+                                    await refreshProducts();
                                   } catch (error) {
                                     M(error.message);
                                   }
                                 }}
+                              >
+                                {p.archived_at ? 'Restore draft' : 'Archive'}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => editProduct(p.id)}
                               >
                                 Edit
                               </button>
@@ -1006,6 +1240,48 @@ export default function Admin() {
                     <>
                       <button onClick={() => D(null)}>Back to orders</button>
                       <h2>Order #{detail.order.id}</h2>
+                      <button type="button" onClick={() => window.print()}>
+                        Print invoice
+                      </button>
+                      <section className="admin-invoice">
+                        <h1>Sanji Libas · Invoice</h1>
+                        <p>
+                          Order #{detail.order.id} · {detail.order.created_at}
+                        </p>
+                        <p>
+                          {detail.order.customer_name} · {detail.order.phone}
+                        </p>
+                        <p>{detail.order.address}</p>
+                        <table>
+                          <thead>
+                            <tr>
+                              <th>Item</th>
+                              <th>Size / Color</th>
+                              <th>Qty</th>
+                              <th>Unit price</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {detail.items.map((item, index) => (
+                              <tr key={index}>
+                                <td>{item.name}</td>
+                                <td>
+                                  {[item.size, item.color]
+                                    .filter(Boolean)
+                                    .join(' / ')}
+                                </td>
+                                <td>{item.quantity}</td>
+                                <td>৳{item.unit_price}</td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                        <p>
+                          Delivery ৳{detail.order.shipping ?? 0} · Discount ৳
+                          {detail.order.discount ?? 0}
+                        </p>
+                        <h2>Total ৳{detail.order.total}</h2>
+                      </section>
                       <div className="sl-ordergrid">
                         <div>
                           <h3>Customer information</h3>
@@ -1028,7 +1304,11 @@ export default function Admin() {
                                   <td>
                                     {i.name || 'Product #' + i.product_id}
                                   </td>
-                                  <td>{i.size}</td>
+                                  <td>
+                                    {[i.size, i.color]
+                                      .filter(Boolean)
+                                      .join(' / ')}
+                                  </td>
                                   <td>{i.quantity}</td>
                                   <td>৳{i.unit_price}</td>
                                 </tr>
@@ -1056,6 +1336,14 @@ export default function Admin() {
                             )}
                           </select>
                           <h3>Courier & payment</h3>
+                          {detail.order.delivery_zone && (
+                            <p>
+                              {detail.order.delivery_zone === 'inside_dhaka'
+                                ? 'Inside Dhaka'
+                                : 'Outside Dhaka'}{' '}
+                              · ৳{detail.order.shipping}
+                            </p>
+                          )}
                           <p>
                             {detail.shipment
                               ? detail.shipment.provider +
@@ -1100,6 +1388,25 @@ export default function Admin() {
                           onChange={(e) => U(e.target.value)}
                         />
                         <button onClick={refreshOrders}>Refresh</button>
+                        <select
+                          aria-label="Order status filter"
+                          value={filter}
+                          onChange={(event) => B(event.target.value)}
+                        >
+                          {states.map((value) => (
+                            <option key={value} value={value}>
+                              {label(value)}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          disabled={!displayedOrders.length}
+                          onClick={() =>
+                            exportCsv('sanji-libas-orders', displayedOrders)
+                          }
+                        >
+                          Export CSV
+                        </button>
                       </div>
                       <div style={{ overflowX: 'auto' }}>
                         <table>
@@ -1119,33 +1426,21 @@ export default function Admin() {
                             </tr>
                           </thead>
                           <tbody>
-                            {orders
-                              .filter(
-                                (o) =>
-                                  (filter === 'all' || o.status === filter) &&
-                                  [o.id, o.customer_name, o.phone].some((v) =>
-                                    String(v ?? '')
-                                      .toLowerCase()
-                                      .includes(term.toLowerCase()),
-                                  ),
-                              )
-                              .map((o) => (
-                                <tr key={o.id}>
-                                  <td>#{o.id}</td>
-                                  <td>{o.created_at}</td>
-                                  <td>{o.customer_name}</td>
-                                  <td>{o.phone}</td>
-                                  <td>৳{o.total}</td>
-                                  <td>
-                                    {label(String(o.status || 'pending'))}
-                                  </td>
-                                  <td>
-                                    <button onClick={() => openOrder(o.id)}>
-                                      View
-                                    </button>
-                                  </td>
-                                </tr>
-                              ))}
+                            {displayedOrders.map((o) => (
+                              <tr key={o.id}>
+                                <td>#{o.id}</td>
+                                <td>{o.created_at}</td>
+                                <td>{o.customer_name}</td>
+                                <td>{o.phone}</td>
+                                <td>৳{o.total}</td>
+                                <td>{label(String(o.status || 'pending'))}</td>
+                                <td>
+                                  <button onClick={() => openOrder(o.id)}>
+                                    View
+                                  </button>
+                                </td>
+                              </tr>
+                            ))}
                           </tbody>
                         </table>
                         {!orders.length && <p>No orders loaded.</p>}

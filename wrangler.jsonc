@@ -8,5 +8,11 @@
   "assets": {
     "directory": ".open-next/assets",
     "binding": "ASSETS"
-  }
+  },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_id": "d1ce83d1-d784-4e2d-a4f2-18d651999106"
+    }
+  ]
 }

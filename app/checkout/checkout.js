@@ -246,7 +246,7 @@ export default function Checkout({ initialRates, settings }) {
               </select>
             </label>
             <a className="checkout-back" href="/">
-              {t('Back to shop')} <span aria-hidden="true">↗</span>
+              {t('Back to shop')}
             </a>
           </div>
         </div>

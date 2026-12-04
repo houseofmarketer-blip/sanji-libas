@@ -1,8 +1,8 @@
 'use client';
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import Operations, { modules } from './operations';
+import { dateInDhaka } from '../../lib/dates';
 import Dashboard from './dashboard';
-import { exportCsv } from '../../lib/csv';
 const catalog = {
   Women: [
     'Three Piece',
@@ -113,6 +113,13 @@ export default function Admin() {
     [orders, O] = useState([]),
     [filter, B] = useState('all'),
     [term, U] = useState(''),
+    [channel, setChannel] = useState('all'),
+    [orderPage, setOrderPage] = useState(0),
+    [orderMeta, setOrderMeta] = useState({
+      total: 0,
+      pageSize: 50,
+      counts: {},
+    }),
     [detail, D] = useState(null),
     [orderError, J] = useState(''),
     [step, Step] = useState(0),
@@ -163,15 +170,16 @@ export default function Admin() {
       : name === 'Products'
         ? identity?.role === 'catalog'
         : modules[name]?.roles.includes(identity?.role));
-  const displayedOrders = orders.filter(
-    (order) =>
-      (filter === 'all' || order.status === filter) &&
-      [order.id, order.customer_name, order.phone].some((value) =>
-        String(value ?? '')
-          .toLowerCase()
-          .includes(term.toLowerCase()),
-      ),
-  );
+  const querySequence = useRef(0);
+  const orderFilters = new URLSearchParams({
+    status: filter,
+    channel,
+    q: term,
+  });
+  const orderQuery = new URLSearchParams({
+    ...Object.fromEntries(orderFilters),
+    page: orderPage,
+  }).toString();
   const collections = { ...catalog };
   for (const row of categories)
     collections[row.collection] = [
@@ -217,14 +225,23 @@ export default function Admin() {
     setCategories(categoryData.rows);
     setBrands(brandData.rows);
   }
-  async function refreshOrders() {
+  const refreshOrders = useCallback(async () => {
+    const current = ++querySequence.current;
     try {
       J('');
-      O(await orderRequest());
-    } catch (e) {
-      J(e.message);
+      const data = await adminRequest('/api/admin/orders?' + orderQuery);
+      if (current !== querySequence.current) return;
+      O(data.rows);
+      setOrderMeta(data);
+    } catch (error) {
+      if (current === querySequence.current) J(error.message);
     }
-  }
+  }, [orderQuery, adminRequest]);
+  useEffect(() => {
+    if (!logged || tab !== 'Orders') return;
+    const timer = setTimeout(refreshOrders, 100);
+    return () => clearTimeout(timer);
+  }, [tab, logged, refreshOrders]);
   async function openOrder(id) {
     try {
       D(await orderRequest('GET', null, id));
@@ -310,6 +327,11 @@ export default function Admin() {
       Profile(false);
       setIdentity(null);
       setGlobal(null);
+      querySequence.current++;
+      setOrderPage(0);
+      B('all');
+      U('');
+      setChannel('all');
     } catch (error) {
       M(error.message);
     }
@@ -649,7 +671,6 @@ export default function Admin() {
                           onClick={() => {
                             S(n);
                             D(null);
-                            if (n === 'Orders') refreshOrders();
                             if (n === 'Products') {
                               refreshProducts().catch((e) => M(e.message));
                               loadTaxonomy().catch((e) => M(e.message));
@@ -675,15 +696,18 @@ export default function Admin() {
                         }
                         onClick={() => {
                           B(s);
+                          setOrderPage(0);
                           D(null);
                         }}
                       >
                         {label(s)}{' '}
                         <span>
-                          {
-                            orders.filter((o) => s === 'all' || o.status === s)
-                              .length
-                          }
+                          {s === 'all'
+                            ? Object.values(orderMeta.counts).reduce(
+                                (sum, n) => sum + n,
+                                0,
+                              )
+                            : orderMeta.counts[s] || 0}
                         </span>
                       </button>
                     ))}
@@ -781,9 +805,10 @@ export default function Admin() {
                           S('Orders');
                           B('all');
                           U(row.phone);
+                          setChannel('all');
+                          setOrderPage(0);
                           D(null);
                           setGlobal(null);
-                          refreshOrders();
                         }}
                       >
                         {row.name} · {row.orders} orders
@@ -1246,7 +1271,8 @@ export default function Admin() {
                       <section className="admin-invoice">
                         <h1>Sanji Libas · Invoice</h1>
                         <p>
-                          Order #{detail.order.id} · {detail.order.created_at}
+                          Order #{detail.order.id} ·{' '}
+                          {dateInDhaka(detail.order.created_at)}
                         </p>
                         <p>
                           {detail.order.customer_name} · {detail.order.phone}
@@ -1385,13 +1411,21 @@ export default function Admin() {
                         <input
                           placeholder="Search order ID, name or phone"
                           value={term}
-                          onChange={(e) => U(e.target.value)}
+                          onChange={(e) => {
+                            U(e.target.value);
+                            setOrderPage(0);
+                          }}
+                          maxLength={100}
+                          aria-label="Search orders"
                         />
                         <button onClick={refreshOrders}>Refresh</button>
                         <select
                           aria-label="Order status filter"
                           value={filter}
-                          onChange={(event) => B(event.target.value)}
+                          onChange={(event) => {
+                            B(event.target.value);
+                            setOrderPage(0);
+                          }}
                         >
                           {states.map((value) => (
                             <option key={value} value={value}>
@@ -1399,14 +1433,31 @@ export default function Admin() {
                             </option>
                           ))}
                         </select>
-                        <button
-                          disabled={!displayedOrders.length}
-                          onClick={() =>
-                            exportCsv('sanji-libas-orders', displayedOrders)
-                          }
+                        <select
+                          aria-label="Sales channel"
+                          value={channel}
+                          onChange={(event) => {
+                            setChannel(event.target.value);
+                            setOrderPage(0);
+                          }}
                         >
-                          Export CSV
-                        </button>
+                          <option value="all">All channels</option>
+                          <option value="web">Website</option>
+                          <option value="manual">Manual COD</option>
+                          <option value="pos">Point of Sale</option>
+                        </select>
+                        {!!orderMeta.total && (
+                          <a
+                            className="admin-export"
+                            href={
+                              '/api/admin/orders?' +
+                              orderFilters +
+                              '&download=csv'
+                            }
+                          >
+                            Export CSV
+                          </a>
+                        )}
                       </div>
                       <div style={{ overflowX: 'auto' }}>
                         <table>
@@ -1416,6 +1467,7 @@ export default function Admin() {
                                 'Order ID',
                                 'Date',
                                 'Customer',
+                                'Channel',
                                 'Phone',
                                 'Total',
                                 'Status',
@@ -1426,11 +1478,12 @@ export default function Admin() {
                             </tr>
                           </thead>
                           <tbody>
-                            {displayedOrders.map((o) => (
+                            {orders.map((o) => (
                               <tr key={o.id}>
                                 <td>#{o.id}</td>
-                                <td>{o.created_at}</td>
+                                <td>{dateInDhaka(o.created_at)}</td>
                                 <td>{o.customer_name}</td>
+                                <td>{o.channel}</td>
                                 <td>{o.phone}</td>
                                 <td>৳{o.total}</td>
                                 <td>{label(String(o.status || 'pending'))}</td>
@@ -1443,7 +1496,30 @@ export default function Admin() {
                             ))}
                           </tbody>
                         </table>
-                        {!orders.length && <p>No orders loaded.</p>}
+                        {!orders.length && <p>No orders match this view.</p>}
+                        {orderMeta.total > orderMeta.pageSize && (
+                          <div className="admin-pagination">
+                            <button
+                              disabled={!orderPage}
+                              onClick={() => setOrderPage((page) => page - 1)}
+                            >
+                              Previous page
+                            </button>
+                            <span>
+                              Page {orderPage + 1} of{' '}
+                              {Math.ceil(orderMeta.total / orderMeta.pageSize)}
+                            </span>
+                            <button
+                              disabled={
+                                (orderPage + 1) * orderMeta.pageSize >=
+                                orderMeta.total
+                              }
+                              onClick={() => setOrderPage((page) => page + 1)}
+                            >
+                              Next page
+                            </button>
+                          </div>
+                        )}
                       </div>
                     </>
                   )}

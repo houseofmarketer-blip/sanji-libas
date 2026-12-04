@@ -31,3 +31,8 @@ For the production-shaped local check, run `npm run preview`. With the local pre
 2. Apply `npx wrangler d1 migrations apply DB --remote` to the selected production database before deploying this Worker. The baseline uses idempotent table creation. The operations migration adds tables, indexes and triggers without rewriting existing rows. Preserve the old worker and backup until checkout and fulfillment have been verified.
 3. Configure a high-entropy `ADMIN_ACCESS_KEY` with `npx wrangler secret put ADMIN_ACCESS_KEY`. Optionally set `OWNER_EMAIL` and `OWNER_NAME`. To enable booking, set both Steadfast secrets and verify one booking from a merchant-approved test order.
 4. Run `npm run deploy` using a Cloudflare identity with Workers and D1 permissions. In the Worker custom domains settings, attach `www.sanjilibas.com` in the domain's Cloudflare zone. Confirm TLS, the storefront, `/admin`, robots.txt and sitemap.xml on that URL. Configure an apex redirect if the zone already uses the apex for this shop.
+
+## Handover
+
+- [Admin operations guide](docs/operations.md)
+- [Release, credentials, backups and maintenance](docs/release.md)

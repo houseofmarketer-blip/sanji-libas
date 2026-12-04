@@ -17,6 +17,10 @@ test('operations migration preserves legacy catalog details, stock and orders', 
       INSERT INTO order_items VALUES('1700000000000123',1,'M',1,1500);`);
     db.exec(migration('0001_baseline.sql'));
     db.exec(migration('0002_operations.sql'));
+    db.exec(migration('0003_checkout_accounts.sql'));
+    db.exec(migration('0004_catalog_operations.sql'));
+    db.exec(migration('0005_security_reviews_finance.sql'));
+    db.exec(migration('0006_staff_revocation.sql'));
 
     assert.equal(
       db.prepare('SELECT stock FROM products WHERE id=1').get().stock,

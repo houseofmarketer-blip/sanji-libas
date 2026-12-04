@@ -748,3 +748,70 @@ header nav details[open] summary {
     flex: 1 1 auto;
   }
 }
+.admin-export {
+  padding: 10px 12px;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+}
+.admin-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 14px;
+}
+.ledger-assign {
+  display: flex;
+  gap: 5px;
+}
+.store-integration-status {
+  margin-bottom: 16px;
+  padding: 12px;
+  border: 1px solid #eadfd9;
+  border-radius: 6px;
+}
+.store-integration-status summary {
+  cursor: pointer;
+}
+.store-integration-status dt {
+  font-weight: 600;
+}
+.store-integration-status dd {
+  margin: 3px 0 10px;
+}
+.module,
+.dashboard-area {
+  border: 1px solid #eee3db;
+  border-radius: 12px;
+  background: #fff;
+  padding: clamp(14px, 2vw, 22px);
+}
+.dashboard-dates label,
+.module-form label {
+  display: grid;
+  gap: 6px;
+  font-weight: 600;
+}
+.dashboard-dates button,
+.module-form button {
+  border-radius: 6px;
+}
+.dashboard-area h3 {
+  margin-top: 0;
+}
+.sl-content > section .sl-stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(155px, 1fr));
+  gap: 12px;
+}
+.sl-content > section .sl-stats > div {
+  background: #fff;
+  border: 1px solid #eee3db;
+  border-top: 3px solid #ef692d;
+  border-radius: 8px;
+  padding: 14px;
+}
+.sl-content > section .sl-stats h2 {
+  margin: 6px 0 0;
+  font-size: clamp(1.15rem, 2vw, 1.5rem);
+}

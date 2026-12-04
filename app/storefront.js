@@ -34,14 +34,19 @@ const groups = {
   'Combo Offers': ['Dress Combo', 'Best Friend Combo', 'Mother-Daughter Combo'],
   'Custom Made': ['Custom Size', 'Custom Design'],
 };
-function Art({ p }) {
+function Art({ p, priority = false }) {
   return (
     <div
       className="productArt"
       style={{ backgroundColor: p.color || '#e9ddd2' }}
     >
       {p.image ? (
-        <img src={p.image} alt={p.name} />
+        <img
+          src={p.image}
+          alt={p.name}
+          loading={priority ? 'eager' : 'lazy'}
+          decoding="async"
+        />
       ) : (
         <svg viewBox="0 0 160 180" aria-hidden="true">
           <path
@@ -255,6 +260,7 @@ export default function Storefront({
             products.find((p) => p.group === 'Matching' && p.image)) && (
             <div className="heroArt">
               <Art
+                priority
                 p={
                   store.settings.banner_image
                     ? {

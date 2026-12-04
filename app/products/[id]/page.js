@@ -19,10 +19,13 @@ const description = (p) =>
     p.price +
     '.';
 function imageUrl(p) {
-  const image = [p.meta_image, p.image].find((value) =>
-    /^(https:\/\/|\/api\/media\/)/i.test(value || ''),
-  );
-  return image ? new URL(image, 'https://www.sanjilibas.com').href : undefined;
+  for (const candidate of [p.meta_image, p.image]) {
+    if (!/^(https:\/\/|\/api\/media\/)/i.test(candidate || '')) continue;
+    try {
+      return new URL(candidate, 'https://www.sanjilibas.com').href;
+    } catch {}
+  }
+  return undefined;
 }
 
 export async function generateMetadata({ params }) {

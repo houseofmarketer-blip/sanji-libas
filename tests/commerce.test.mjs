@@ -259,3 +259,369 @@ test(
     });
   },
 );
+
+test(
+  'delivery quotes, guest checkout, varied stock, account history and safe replays',
+  { skip: !key && 'Set TEST_ADMIN_KEY for an isolated local Worker' },
+  async () => {
+    assert.ok(
+      ['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname),
+      'Use a local test database',
+    );
+    const authorization = auth(owner, key);
+    const tag = randomUUID().slice(0, 8);
+    const productName = 'Zoned order ' + tag;
+    await call('/api/admin/products', {
+      authorization,
+      body: {
+        name: productName,
+        group: 'Matching',
+        category: 'Mother & Daughter',
+        price: 1500,
+        stock: 4,
+        active: 1,
+        color: 'Rust, Ivory',
+        sizes: 'M, L',
+        image: '',
+      },
+    });
+    const product = (await call('/api/products')).find(
+      (row) => row.name === productName,
+    );
+    for (const [setting, fee] of [
+      ['delivery_fee_inside_dhaka', '65'],
+      ['delivery_fee_outside_dhaka', '125'],
+    ]) {
+      await call('/api/admin/operations/setup', {
+        authorization,
+        body: { key: setting, value: fee },
+      });
+    }
+    const code = 'ZONE-' + tag.toUpperCase();
+    await call('/api/admin/operations/coupons', {
+      authorization,
+      body: {
+        code,
+        amount: 100,
+        minimum: 1000,
+        enabled: 1,
+        expires: '2099-12-31',
+      },
+    });
+    const items = [{ id: product.id, size: 'M', color: 'Ivory', quantity: 1 }];
+    const quote = (zone, coupon = code) =>
+      call('/api/orders/quote', { body: { items, zone, coupon } });
+    assert.equal((await quote('inside_dhaka')).total, 1465);
+    assert.equal((await quote('outside_dhaka')).total, 1525);
+    await call('/api/orders/quote', {
+      status: 409,
+      body: {
+        items: [{ ...items[0], color: 'Unknown' }],
+        zone: 'inside_dhaka',
+      },
+    });
+    const body = {
+      name: 'Guest delivery',
+      phone: '01733344455',
+      address: '10 Test Road',
+      district: 'Gazipur',
+      area: 'Tongi',
+      zone: 'outside_dhaka',
+      items,
+      coupon: code,
+      expectedTotal: 1525,
+      paymentMethod: 'cod',
+      requestKey: randomUUID(),
+    };
+    await call('/api/orders', {
+      status: 400,
+      body: { ...body, paymentMethod: 'bkash' },
+    });
+    await call('/api/orders', {
+      status: 409,
+      body: { ...body, expectedTotal: 1 },
+    });
+    const guest = await call('/api/orders', { body, status: 201 });
+    assert.equal((await call('/api/orders', { body })).id, guest.id);
+    const placed = await call('/api/admin/orders?id=' + guest.id, {
+      authorization,
+    });
+    assert.equal(placed.order.delivery_zone, 'outside_dhaka');
+    assert.equal(placed.items[0].color, 'Ivory');
+    assert.match(placed.order.address, /10 Test Road, Tongi, Gazipur/);
+
+    const filtered = await call(
+      '/api/admin/orders?page=0&channel=web&status=pending&q=' + guest.id,
+      { authorization },
+    );
+    assert.equal(filtered.total, 1);
+    assert.equal(filtered.rows[0].id, guest.id);
+    const exportResponse = await fetch(
+      base + '/api/admin/orders?download=csv&q=' + guest.id,
+      { headers: { Authorization: authorization } },
+    );
+    assert.equal(exportResponse.status, 200);
+    assert.match(exportResponse.headers.get('content-type'), /text\/csv/);
+    assert.match(await exportResponse.text(), new RegExp(guest.id));
+    const email = tag + '@example.com';
+    const password = 'Local test only #' + randomUUID();
+    const register = await fetch(base + '/api/account', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        action: 'register',
+        email,
+        name: 'Test Customer',
+        password,
+      }),
+    });
+    assert.equal(register.status, 200, await register.text());
+    assert.match(register.headers.get('set-cookie'), /HttpOnly; SameSite=Lax/);
+    const cookie = register.headers.get('set-cookie').split(';')[0];
+    const accountOrder = await fetch(base + '/api/orders', {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...body, requestKey: randomUUID() }),
+    });
+    assert.equal(accountOrder.status, 201);
+    const order = await accountOrder.json();
+    const history = await (
+      await fetch(base + '/api/account', { headers: { Cookie: cookie } })
+    ).json();
+    assert.deepEqual(
+      history.orders.map((row) => row.id),
+      [order.id],
+    );
+    assert.equal(history.account.email, email);
+    assert.equal((await call('/api/account')).account, null);
+    await call('/api/account', {
+      status: 401,
+      body: { action: 'login', email, password: 'An incorrect password' },
+    });
+    const reviewBody = {
+      product: product.id,
+      rating: 5,
+      body: 'Verified purchase moderation coverage.',
+    };
+    const submitReview = () =>
+      fetch(base + '/api/reviews', {
+        method: 'POST',
+        headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+        body: JSON.stringify(reviewBody),
+      });
+    assert.equal((await submitReview()).status, 409);
+    for (const next of ['confirmed', 'processing', 'courier', 'delivered']) {
+      await call('/api/admin/orders', {
+        method: 'PATCH',
+        authorization,
+        body: { id: order.id, status: next },
+      });
+    }
+    assert.equal((await submitReview()).status, 201);
+    assert.equal((await submitReview()).status, 409);
+    assert.deepEqual(await call('/api/reviews?product=' + product.id), []);
+    const reviews = await call('/api/admin/operations/reviews', {
+      authorization,
+    });
+    const review = reviews.rows.find((row) => row.product === productName);
+    await call('/api/admin/operations/reviews', {
+      authorization,
+      body: { id: review.id, status: 'published' },
+    });
+    assert.equal(
+      (await call('/api/reviews?product=' + product.id))[0].rating,
+      5,
+    );
+    const logout = await fetch(base + '/api/account', {
+      method: 'POST',
+      headers: { Cookie: cookie, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ action: 'logout' }),
+    });
+    assert.equal(logout.status, 200);
+    assert.equal(
+      (
+        await (
+          await fetch(base + '/api/account', { headers: { Cookie: cookie } })
+        ).json()
+      ).account,
+      null,
+    );
+  },
+);
+
+test(
+  'staff cookie revocation, ledger transfers, dashboards and versioned store settings',
+  { skip: !key && 'Set TEST_ADMIN_KEY for an isolated local Worker' },
+  async () => {
+    assert.ok(
+      ['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname),
+      'Use a local test database',
+    );
+    const authorization = auth(owner, key);
+    const tag = randomUUID().slice(0, 8);
+    const ops = '/api/admin/operations/';
+    const email = 'finance-' + tag + '@example.com';
+    const { key: staffKey } = await call(ops + 'organization', {
+      authorization,
+      body: { email, name: 'Finance QA', role: 'finance' },
+    });
+    const login = await fetch(base + '/api/admin/session', {
+      method: 'POST',
+      headers: { Authorization: auth(email, staffKey) },
+    });
+    assert.equal(login.status, 200, await login.text());
+    assert.match(login.headers.get('set-cookie'), /HttpOnly; SameSite=Strict/);
+    const cookie = login.headers.get('set-cookie').split(';')[0];
+    const staff = (path) => fetch(base + path, { headers: { Cookie: cookie } });
+    assert.equal((await staff('/api/admin/orders')).status, 403);
+    assert.equal((await staff(ops + 'organization')).status, 403);
+    assert.ok((await (await staff('/api/admin/dashboard')).json()).cash);
+    const from = 'Cash ' + tag,
+      to = 'Settlement ' + tag;
+    await call(ops + 'money', {
+      authorization,
+      body: { name: from, opening: 1000 },
+    });
+    await call(ops + 'money', {
+      authorization,
+      body: { name: to, opening: 0 },
+    });
+    await call(ops + 'finance', {
+      authorization,
+      body: {
+        kind: 'expense',
+        amount: 100,
+        description: 'Recorded shipping expense',
+        account: from,
+      },
+    });
+    await call(ops + 'transfers', {
+      authorization,
+      body: { from_account: from, to_account: to, amount: 400 },
+    });
+    await call(ops + 'transfers', {
+      authorization,
+      status: 409,
+      body: { from_account: from, to_account: to, amount: 600 },
+    });
+    const money = (await call(ops + 'money', { authorization })).rows;
+    assert.equal(money.find((row) => row.name === from).balance, 500);
+    assert.equal(money.find((row) => row.name === to).balance, 400);
+
+    const dashboard = await call('/api/admin/dashboard', { authorization });
+    assert.ok(dashboard.cash.expenses >= 100);
+    assert.ok(dashboard.trend.some((row) => row.orders > 0));
+    await call('/api/admin/dashboard?from=2024-02-30&to=2024-03-01', {
+      authorization,
+      status: 400,
+    });
+    await call(ops + 'setup', {
+      authorization,
+      status: 400,
+      body: { key: 'logo_url', value: 'javascript:alert(1)' },
+    });
+    await call(ops + 'setup', {
+      authorization,
+      body: { key: 'about', value: 'Sanji Libas fashion in Bangladesh.' },
+    });
+    const info = await fetch(base + '/info/about');
+    assert.equal(info.status, 200);
+    assert.match(await info.text(), /Sanji Libas fashion in Bangladesh/);
+    assert.match(
+      await (await fetch(base + '/sitemap.xml')).text(),
+      /info\/about/,
+    );
+    assert.match(
+      await (await fetch(base + '/feeds/google.xml')).text(),
+      /g:price/,
+    );
+    assert.ok(
+      (await call(ops + 'activity', { authorization })).rows.some(
+        (row) => row.actor === email && row.action === 'signed in',
+      ),
+    );
+    await call(ops + 'organization', {
+      authorization,
+      body: { email, action: 'revoke' },
+    });
+    assert.equal((await staff('/api/admin/session')).status, 401);
+  },
+);
+
+test(
+  'a percentage coupon with one remaining use cannot be redeemed twice',
+  { skip: !key && 'Set TEST_ADMIN_KEY for an isolated local Worker' },
+  async () => {
+    assert.ok(
+      ['localhost', '127.0.0.1', '[::1]'].includes(new URL(base).hostname),
+      'Use a local test database',
+    );
+    const authorization = auth(owner, key);
+    const name = 'Coupon concurrency ' + randomUUID().slice(0, 8);
+    await call('/api/admin/products', {
+      authorization,
+      body: {
+        name,
+        group: 'Women',
+        category: 'Kurti',
+        price: 1500,
+        sale_price: 1000,
+        purchase_cost: 600,
+        stock: 3,
+        active: 1,
+        image: '',
+      },
+    });
+    const row = (await call('/api/products')).find(
+      (product) => product.name === name,
+    );
+    const coupon = 'CAPPED-' + randomUUID().slice(0, 8).toUpperCase();
+    await call('/api/admin/operations/coupons', {
+      authorization,
+      body: {
+        code: coupon,
+        kind: 'percent',
+        amount: 25,
+        minimum: 0,
+        usage_limit: 1,
+        enabled: 1,
+        expires: '2099-04-01',
+      },
+    });
+    const items = [{ id: row.id, size: 'M', quantity: 1 }];
+    const quote = await call('/api/orders/quote', {
+      body: { items, coupon, zone: 'inside_dhaka' },
+    });
+    assert.equal(quote.subtotal, 1000);
+    assert.equal(quote.discount, 250);
+    const body = {
+      name: 'Coupon test',
+      phone: '01712345679',
+      address: 'House 23, Test Road',
+      district: 'Dhaka',
+      area: 'Mirpur',
+      zone: 'inside_dhaka',
+      paymentMethod: 'cod',
+      items,
+      coupon,
+      expectedTotal: quote.total,
+    };
+    const send = () =>
+      fetch(base + '/api/orders', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...body, requestKey: randomUUID() }),
+      });
+    const results = await Promise.all([send(), send()]);
+    assert.deepEqual(results.map((result) => result.status).sort(), [201, 409]);
+    assert.equal(
+      (await call('/api/products')).find((product) => product.id === row.id)
+        .stock,
+      2,
+    );
+    const coupons = (
+      await call('/api/admin/operations/coupons', { authorization })
+    ).rows;
+    assert.equal(coupons.find((row) => row.code === coupon).uses, 1);
+  },
+);

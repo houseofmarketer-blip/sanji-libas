@@ -115,7 +115,7 @@ const resources = {
   organization: {
     roles: [],
     owner: true,
-    sql: 'SELECT name,email,role FROM staff ORDER BY email LIMIT 500',
+    sql: 'SELECT name,email,role FROM staff WHERE revoked_at IS NULL ORDER BY email LIMIT 500',
   },
   pos: {
     roles: ['operations'],
@@ -156,12 +156,39 @@ export async function GET(req, { params }) {
         { headers: { 'Cache-Control': 'no-store' } },
       );
     }
+    const group = new URL(req.url).searchParams.get('group');
+    if (module === 'groups' && group !== null) {
+      if (!group || group.length > 150)
+        return problem('Invalid customer group');
+      const { results } = await db
+        .prepare(
+          `SELECT c.phone,c.name,c.orders FROM customer_group_members m
+        LEFT JOIN customer_summary c ON c.phone=m.phone WHERE m.group_name=? ORDER BY c.name LIMIT 500`,
+        )
+        .bind(group)
+        .all();
+      return Response.json(
+        { group, rows: results },
+        { headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     const { results } = await db.prepare(resource.sql).all();
     return Response.json(
       {
         rows: results,
-        ...(module === 'shipments'
+        ...(['shipments', 'setup'].includes(module)
           ? { steadfast: !!(env.STEADFAST_API_KEY && env.STEADFAST_SECRET_KEY) }
+          : {}),
+        ...(module === 'finance'
+          ? {
+              accounts: (
+                await db
+                  .prepare(
+                    'SELECT name FROM money_accounts ORDER BY name LIMIT 500',
+                  )
+                  .all()
+              ).results,
+            }
           : {}),
       },
       { headers: { 'Cache-Control': 'no-store' } },
@@ -196,6 +223,52 @@ async function shipment(db, env, b) {
     .bind(orderId)
     .first();
   if (!order) return problem('Order was not found', 404);
+
+  if (b.action === 'sync') {
+    if (!env.STEADFAST_API_KEY || !env.STEADFAST_SECRET_KEY)
+      return problem('Steadfast credentials are missing', 503);
+    const shipment = await db
+      .prepare(
+        "SELECT tracking FROM shipments WHERE order_id=? AND provider='Steadfast' AND tracking<>''",
+      )
+      .bind(orderId)
+      .first();
+    if (!shipment)
+      return problem('This order has no Steadfast tracking reference', 404);
+    let status;
+    try {
+      const result = await fetch(
+        'https://portal.packzy.com/api/v1/status_by_trackingcode/' +
+          encodeURIComponent(shipment.tracking),
+        {
+          headers: {
+            'Api-Key': env.STEADFAST_API_KEY,
+            'Secret-Key': env.STEADFAST_SECRET_KEY,
+          },
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      const data = await result.json();
+      if (
+        result.ok &&
+        Number(data.status) === 200 &&
+        /^[a-z_]{1,50}$/.test(data.delivery_status || '')
+      ) {
+        status = data.delivery_status.replaceAll('_', ' ');
+      }
+    } catch {}
+    if (!status)
+      return problem('The courier could not confirm this shipment status', 502);
+    const change = await db
+      .prepare(
+        "UPDATE shipments SET status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND provider='Steadfast' AND tracking=?",
+      )
+      .bind(status, orderId, shipment.tracking)
+      .run();
+    return change.meta.changes
+      ? Response.json({ ok: true })
+      : problem('Shipment changed while checking its status', 409);
+  }
 
   if (b.action === 'book') {
     if (!env.STEADFAST_API_KEY || !env.STEADFAST_SECRET_KEY)
@@ -576,7 +649,11 @@ export async function POST(req, { params }) {
         )
           break;
         if (b.action === 'revoke') {
-          stmt = db.prepare('DELETE FROM staff WHERE email=?').bind(email);
+          stmt = db
+            .prepare(
+              'UPDATE staff SET revoked_at=CURRENT_TIMESTAMP WHERE email=? AND revoked_at IS NULL',
+            )
+            .bind(email);
         } else if (
           value(b.name) &&
           ['operations', 'catalog', 'finance'].includes(b.role)
@@ -586,8 +663,8 @@ export async function POST(req, { params }) {
             crypto.randomUUID().replaceAll('-', '');
           stmt = db
             .prepare(
-              `INSERT INTO staff VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET
-            name=excluded.name,role=excluded.role,key_hash=excluded.key_hash`,
+              `INSERT INTO staff(email,name,role,key_hash) VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET
+            name=excluded.name,role=excluded.role,key_hash=excluded.key_hash,revoked_at=NULL`,
             )
             .bind(email, value(b.name), b.role, await digest(key));
           payload = { ...payload, key };

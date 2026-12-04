@@ -3,6 +3,7 @@
 import { useEffect, useState } from 'react';
 import { measurements, productSizes, productColors } from '../../lib/catalog';
 
+import { dateInDhaka } from '../../lib/dates';
 import { storeFields } from '../../lib/store-settings';
 import { exportCsv } from '../../lib/csv';
 
@@ -346,6 +347,7 @@ export default function Operations({
   const [busy, setBusy] = useState(false);
   const [selected, setSelected] = useState(null);
   const [history, setHistory] = useState(null);
+  const [groupMembers, setGroupMembers] = useState(null);
   const [term, setTerm] = useState('');
   const config = modules[tab];
   const endpoint = '/api/admin/operations/' + config.path;
@@ -398,82 +400,151 @@ export default function Operations({
     }
   }
 
+  async function viewMembers(name) {
+    try {
+      setGroupMembers(
+        await request(endpoint + '?group=' + encodeURIComponent(name)),
+      );
+    } catch (error) {
+      setError(error.message);
+    }
+  }
   const action =
-    config.path === 'reviews'
+    config.path === 'shipments'
       ? (row) => (
           <>
-            <button
-              disabled={busy || row.status === 'published'}
-              onClick={() => mutate({ id: row.id, status: 'published' })}
-            >
-              Publish review
+            <button disabled={busy} onClick={() => setSelected(row)}>
+              Edit
             </button>
-            <button
-              disabled={busy || row.status === 'hidden'}
-              onClick={() => mutate({ id: row.id, status: 'hidden' })}
-            >
-              Hide review
-            </button>
+            {data?.steadfast &&
+              row.provider === 'Steadfast' &&
+              row.tracking && (
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    mutate({ action: 'sync', order_id: row.order_id })
+                  }
+                >
+                  Refresh courier status
+                </button>
+              )}
           </>
         )
-      : config.path === 'returns'
-        ? (row) =>
-            row.status === 'requested' && (
-              <>
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    mutate({ action: 'received', order_id: row.order_id })
-                  }
-                >
-                  Receive and restock
-                </button>{' '}
-                <button
-                  disabled={busy}
-                  onClick={() =>
-                    mutate({ action: 'rejected', order_id: row.order_id })
-                  }
-                >
-                  Reject
-                </button>
-              </>
-            )
-        : config.path === 'purchases'
+      : config.path === 'groups'
+        ? (row) => (
+            <button type="button" onClick={() => viewMembers(row.name)}>
+              View members
+            </button>
+          )
+        : config.path === 'finance'
           ? (row) =>
-              row.status === 'ordered' && (
-                <button
-                  disabled={busy}
-                  onClick={() => mutate({ action: 'receive', id: row.id })}
+              !row.account &&
+              data?.accounts?.length > 0 && (
+                <form
+                  className="ledger-assign"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    mutate({
+                      action: 'assign',
+                      id: row.id,
+                      account: new FormData(event.currentTarget).get('account'),
+                    });
+                  }}
                 >
-                  Receive stock
-                </button>
-              )
-          : config.path === 'organization'
-            ? (row) => (
-                <button
-                  disabled={busy}
-                  onClick={() => mutate({ action: 'revoke', email: row.email })}
-                >
-                  Revoke access
-                </button>
-              )
-            : [
-                  'coupons',
-                  'marketing',
-                  'setup',
-                  'variants',
-                  'shipments',
-                  'suppliers',
-                ].includes(config.path)
-              ? (row) => (
-                  <button
-                    disabled={busy}
-                    onClick={() => setSelected({ ...row, product_id: row.id })}
+                  <select
+                    name="account"
+                    aria-label={'Account for ledger record ' + row.id}
+                    required
                   >
-                    Edit
+                    <option value="">Choose account</option>
+                    {data.accounts.map(({ name }) => (
+                      <option key={name}>{name}</option>
+                    ))}
+                  </select>
+                  <button disabled={busy}>Assign</button>
+                </form>
+              )
+          : config.path === 'reviews'
+            ? (row) => (
+                <>
+                  <button
+                    disabled={busy || row.status === 'published'}
+                    onClick={() => mutate({ id: row.id, status: 'published' })}
+                  >
+                    Publish review
                   </button>
-                )
-              : null;
+                  <button
+                    disabled={busy || row.status === 'hidden'}
+                    onClick={() => mutate({ id: row.id, status: 'hidden' })}
+                  >
+                    Hide review
+                  </button>
+                </>
+              )
+            : config.path === 'returns'
+              ? (row) =>
+                  row.status === 'requested' && (
+                    <>
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          mutate({ action: 'received', order_id: row.order_id })
+                        }
+                      >
+                        Receive and restock
+                      </button>{' '}
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          mutate({ action: 'rejected', order_id: row.order_id })
+                        }
+                      >
+                        Reject
+                      </button>
+                    </>
+                  )
+              : config.path === 'purchases'
+                ? (row) =>
+                    row.status === 'ordered' && (
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          mutate({ action: 'receive', id: row.id })
+                        }
+                      >
+                        Receive stock
+                      </button>
+                    )
+                : config.path === 'organization'
+                  ? (row) => (
+                      <button
+                        disabled={busy}
+                        onClick={() =>
+                          mutate({ action: 'revoke', email: row.email })
+                        }
+                      >
+                        Revoke access
+                      </button>
+                    )
+                  : [
+                        'coupons',
+                        'marketing',
+                        'setup',
+                        'variants',
+                        'shipments',
+                        'suppliers',
+                      ].includes(config.path)
+                    ? (row) => (
+                        <button
+                          disabled={busy}
+                          onClick={() =>
+                            setSelected({ ...row, product_id: row.id })
+                          }
+                        >
+                          Edit
+                        </button>
+                      )
+                    : null;
   const visible = (data?.rows || []).filter((row) =>
     Object.values(row).some((value) =>
       String(value ?? '')
@@ -499,7 +570,26 @@ export default function Operations({
         </p>
       )}
       {error && <p role="alert">{error}</p>}
-      {data?.steadfast && (
+      {config.path === 'setup' && data && (
+        <details className="store-integration-status">
+          <summary>Payments and courier</summary>
+          <dl>
+            <dt>Cash on Delivery</dt>
+            <dd>Enabled</dd>
+            <dt>bKash and online payments</dt>
+            <dd>Disabled</dd>
+            <dt>Steadfast</dt>
+            <dd>
+              {data.steadfast
+                ? 'Configured on this Worker'
+                : 'Requires merchant API credentials on this Worker'}
+            </dd>
+            <dt>Manual courier tracking</dt>
+            <dd>Enabled</dd>
+          </dl>
+        </details>
+      )}
+      {config.path === 'shipments' && data?.steadfast && (
         <form
           className="module-form"
           onSubmit={(event) => {
@@ -628,6 +718,25 @@ export default function Operations({
           )}
         </div>
       )}
+      {groupMembers && (
+        <section className="sl-form-card">
+          <h3>{groupMembers.group} members</h3>
+          <button type="button" onClick={() => setGroupMembers(null)}>
+            Close members
+          </button>
+          {groupMembers.rows.length ? (
+            <ul>
+              {groupMembers.rows.map((row) => (
+                <li key={row.phone}>
+                  {row.name} · {row.phone} · {row.orders} orders
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>No customers in this group.</p>
+          )}
+        </section>
+      )}
       {history && (
         <section className="sl-form-card">
           <h3>Purchase history · {history.phone}</h3>
@@ -658,7 +767,11 @@ export default function Operations({
               {visible.map((row, index) => (
                 <tr key={index}>
                   {columns.map((col) => (
-                    <td key={col}>{row[col] ?? '—'}</td>
+                    <td key={col}>
+                      {col.endsWith('_at')
+                        ? dateInDhaka(row[col])
+                        : (row[col] ?? '—')}
+                    </td>
                   ))}
                   {action && <td>{action(row)}</td>}
                   {config.path === 'customers' && (

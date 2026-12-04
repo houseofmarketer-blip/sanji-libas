@@ -1,3 +1,14 @@
-import {getCloudflareContext} from '@opennextjs/cloudflare';
-export const dynamic='force-dynamic';
-export async function GET(){try{const {env}=await getCloudflareContext({async:true});if(!env.DB)return Response.json({error:'Database not configured'},{status:503});const {results}=await env.DB.prepare('SELECT id,name,"group",category,price,image,color,stock FROM products WHERE active=1 ORDER BY id DESC LIMIT 500').all();await env.DB.prepare('CREATE TABLE IF NOT EXISTS product_details (product_id INTEGER PRIMARY KEY, data TEXT NOT NULL)').run();const details=await env.DB.prepare('SELECT product_id,data FROM product_details').all();const map=new Map(details.results.map(x=>[x.product_id,JSON.parse(x.data)]));return Response.json(results.map(p=>({...map.get(p.id),...p,color:map.get(p.id)?.color||p.color})),{headers:{'Cache-Control':'no-store'}})}catch{return Response.json({error:'Catalog unavailable'},{status:503})}}
+import { catalogProducts } from '../../../lib/products';
+import { problem } from '../../../lib/admin';
+
+export const dynamic = 'force-dynamic';
+
+export async function GET() {
+  try {
+    return Response.json(await catalogProducts(), {
+      headers: { 'Cache-Control': 'no-store' },
+    });
+  } catch {
+    return problem('Catalog unavailable', 503);
+  }
+}

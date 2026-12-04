@@ -1,0 +1,449 @@
+import { authorize, digest, problem } from '../../../../../lib/admin';
+import { placeOrder } from '../../../../../lib/checkout';
+
+export const dynamic = 'force-dynamic';
+
+const resources = {
+  sales: {
+    roles: ['operations', 'finance'],
+    sql: `SELECT date(o.created_at,'+6 hours') AS day,
+    COALESCE(c.channel,'web') AS channel, COUNT(*) AS orders,
+    SUM(CASE WHEN o.status='delivered' THEN o.total ELSE 0 END) AS delivered_value
+    FROM orders o LEFT JOIN order_commerce c ON c.order_id=o.id GROUP BY day,channel ORDER BY day DESC LIMIT 180`,
+  },
+  reports: {
+    roles: ['operations', 'finance', 'catalog'],
+    sql: `SELECT p.id,p.name,p.stock,
+    COALESCE(SUM(CASE WHEN o.status='delivered' THEN i.quantity ELSE 0 END),0) AS delivered_units,
+    COALESCE(SUM(CASE WHEN o.status='delivered' THEN i.unit_price*i.quantity ELSE 0 END),0) AS delivered_item_value
+    FROM products p LEFT JOIN order_items i ON p.id=i.product_id LEFT JOIN orders o ON o.id=i.order_id
+    GROUP BY p.id ORDER BY delivered_units DESC,p.id LIMIT 500`,
+  },
+  returns: {
+    roles: ['operations'],
+    sql: 'SELECT * FROM returns ORDER BY created_at DESC LIMIT 500',
+  },
+  shipments: {
+    roles: ['operations'],
+    sql: 'SELECT * FROM shipments ORDER BY updated_at DESC LIMIT 500',
+  },
+  categories: {
+    roles: ['catalog'],
+    sql: `SELECT name,collection FROM categories UNION SELECT category,"group" FROM products ORDER BY collection,name LIMIT 500`,
+  },
+  brands: {
+    roles: ['catalog'],
+    sql: `SELECT name FROM brands UNION SELECT json_extract(data,'$.brand') AS name
+    FROM product_details WHERE json_valid(data) AND length(json_extract(data,'$.brand'))>0 ORDER BY name LIMIT 500`,
+  },
+  variants: {
+    roles: ['catalog'],
+    sql: `SELECT p.id,p.name,p."group" AS collection,CASE WHEN json_valid(d.data)
+    THEN json_extract(d.data,'$.sizes') END AS sizes FROM products p LEFT JOIN product_details d ON d.product_id=p.id ORDER BY p.id DESC LIMIT 500`,
+  },
+  inventory: {
+    roles: ['catalog'],
+    sql: `SELECT m.id,p.name,m.delta,m.source,m.created_at
+    FROM stock_movements m JOIN products p ON p.id=m.product_id ORDER BY m.id DESC LIMIT 500`,
+  },
+  purchases: {
+    roles: ['catalog', 'finance'],
+    sql: `SELECT a.id,a.supplier,p.name,a.quantity,a.unit_cost,a.status,a.created_at
+    FROM purchases a JOIN products p ON p.id=a.product_id ORDER BY a.id DESC LIMIT 500`,
+  },
+  finance: {
+    roles: ['finance'],
+    sql: 'SELECT id,kind,amount,description,created_at FROM ledger ORDER BY id DESC LIMIT 500',
+  },
+  customers: {
+    roles: ['operations'],
+    sql: 'SELECT * FROM customer_summary ORDER BY last_order DESC LIMIT 500',
+  },
+  coupons: {
+    roles: ['operations'],
+    sql: 'SELECT * FROM coupons ORDER BY code LIMIT 500',
+  },
+  marketing: {
+    roles: ['operations'],
+    sql: 'SELECT * FROM campaigns ORDER BY slug LIMIT 500',
+  },
+  setup: {
+    roles: [],
+    owner: true,
+    sql: 'SELECT * FROM store_settings ORDER BY key',
+  },
+  organization: {
+    roles: [],
+    owner: true,
+    sql: 'SELECT name,email,role FROM staff ORDER BY email LIMIT 500',
+  },
+  pos: {
+    roles: ['operations'],
+    sql: `SELECT o.id,o.customer_name,o.total,o.created_at FROM orders o
+    JOIN order_commerce c ON o.id=c.order_id WHERE c.channel='pos' ORDER BY o.created_at DESC LIMIT 500`,
+  },
+};
+
+function lookup(module) {
+  return Object.hasOwn(resources, module) ? resources[module] : null;
+}
+
+async function access(req, params) {
+  const { module } = await params;
+  const resource = lookup(module);
+  if (!resource) return { error: problem('Unknown module', 404) };
+  const auth = await authorize(req, resource.roles);
+  if (resource.owner && auth.identity && auth.identity.role !== 'owner')
+    return { error: problem('Access denied', 403) };
+  return { ...auth, module, resource };
+}
+
+export async function GET(req, { params }) {
+  try {
+    const { db, error, resource, module, env } = await access(req, params);
+    if (error) return error;
+    const { results } = await db.prepare(resource.sql).all();
+    return Response.json(
+      {
+        rows: results,
+        ...(module === 'shipments'
+          ? { steadfast: !!(env.STEADFAST_API_KEY && env.STEADFAST_SECRET_KEY) }
+          : {}),
+      },
+      { headers: { 'Cache-Control': 'no-store' } },
+    );
+  } catch {
+    return problem('Module data unavailable', 503);
+  }
+}
+
+function value(input, max = 150) {
+  return typeof input === 'string' && input.trim().length <= max
+    ? input.trim()
+    : '';
+}
+
+function integer(input, min = 0, max = 100000000) {
+  return (
+    ((typeof input === 'string' && /^-?\d+$/.test(input)) ||
+      typeof input === 'number') &&
+    Number.isSafeInteger(Number(input)) &&
+    Number(input) >= min &&
+    Number(input) <= max
+  );
+}
+
+async function shipment(db, env, b) {
+  const orderId = String(b.order_id);
+  const tracking = value(b.tracking, 100);
+  const provider = value(b.provider, 60);
+  const order = await db
+    .prepare('SELECT * FROM orders WHERE id=?')
+    .bind(orderId)
+    .first();
+  if (!order) return problem('Order was not found', 404);
+
+  if (b.action === 'book') {
+    if (!env.STEADFAST_API_KEY || !env.STEADFAST_SECRET_KEY)
+      return problem('Steadfast credentials are missing', 503);
+    const claim = await db
+      .prepare(
+        `INSERT OR IGNORE INTO shipments(order_id,provider,tracking,status)
+      SELECT id,'Steadfast','','booking' FROM orders WHERE id=? AND status IN ('confirmed','processing')`,
+      )
+      .bind(orderId)
+      .run();
+    if (!claim.meta.changes)
+      return problem('Order is already assigned or cannot be booked', 409);
+    let booking;
+    try {
+      const res = await fetch('https://portal.packzy.com/api/v1/create_order', {
+        method: 'POST',
+        signal: AbortSignal.timeout(10000),
+        headers: {
+          'Api-Key': env.STEADFAST_API_KEY,
+          'Secret-Key': env.STEADFAST_SECRET_KEY,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          invoice: orderId,
+          recipient_name: order.customer_name,
+          recipient_phone: order.phone,
+          recipient_address: order.address,
+          cod_amount: order.total,
+        }),
+      });
+      const data = await res.json();
+      if (res.ok && Number(data.status) === 200)
+        booking = value(String(data.consignment?.tracking_code || ''), 100);
+    } catch {
+      // The courier may have accepted the booking before the connection failed.
+    }
+    await db
+      .prepare(
+        `UPDATE shipments SET tracking=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE order_id=? AND status='booking'`,
+      )
+      .bind(booking || '', booking ? 'booked' : 'verify booking', orderId)
+      .run();
+    return booking
+      ? Response.json({ ok: true })
+      : problem(
+          'Check the invoice in Steadfast before booking again. Record its tracking code here after verification.',
+          502,
+        );
+  }
+
+  if (
+    !provider ||
+    !tracking ||
+    !['booked', 'in transit', 'delivered', 'returned'].includes(b.status)
+  ) {
+    return problem('Enter a courier, tracking code and shipment status');
+  }
+  const result = await db
+    .prepare(
+      `INSERT INTO shipments(order_id,provider,tracking,status)
+    SELECT id,?,?,? FROM orders WHERE id=? AND status IN ('confirmed','processing','courier','on_the_way','delivered','refunded')
+    ON CONFLICT(order_id) DO UPDATE SET provider=excluded.provider,tracking=excluded.tracking,
+    status=excluded.status,updated_at=CURRENT_TIMESTAMP WHERE shipments.status<>'booking' OR shipments.updated_at<datetime('now','-2 minutes')`,
+    )
+    .bind(provider, tracking, b.status, orderId)
+    .run();
+  return result.meta.changes
+    ? Response.json({ ok: true })
+    : problem('Shipment cannot be updated in its current state', 409);
+}
+
+export async function POST(req, { params }) {
+  try {
+    const { db, error, module, env, identity } = await access(req, params);
+    if (error) return error;
+    const b = await req.json();
+    if (!b || typeof b !== 'object') return problem('Invalid request');
+    let stmt;
+    let payload = { ok: true };
+
+    switch (module) {
+      case 'pos':
+        return await placeOrder(db, b, 'pos');
+      case 'shipments':
+        return await shipment(db, env, b);
+      case 'returns':
+        if (
+          (b.action == null || b.action === 'request') &&
+          value(b.reason, 500)
+        ) {
+          stmt = db
+            .prepare(
+              `INSERT OR IGNORE INTO returns(order_id,reason,status)
+            SELECT id,?,'requested' FROM orders WHERE id=? AND status='delivered'`,
+            )
+            .bind(value(b.reason, 500), String(b.order_id));
+        } else if (['received', 'rejected'].includes(b.action)) {
+          stmt = db
+            .prepare(
+              "UPDATE returns SET status=? WHERE order_id=? AND status='requested'",
+            )
+            .bind(b.action, String(b.order_id));
+        }
+        break;
+      case 'categories':
+        if (value(b.name) && value(b.collection)) {
+          stmt = db
+            .prepare(
+              'INSERT INTO categories VALUES(?,?) ON CONFLICT(name) DO UPDATE SET collection=excluded.collection',
+            )
+            .bind(value(b.name), value(b.collection));
+        }
+        break;
+      case 'brands':
+        if (value(b.name))
+          stmt = db
+            .prepare('INSERT OR IGNORE INTO brands VALUES(?)')
+            .bind(value(b.name));
+        break;
+      case 'variants':
+        if (
+          integer(b.product_id, 1) &&
+          typeof b.sizes === 'string' &&
+          b.sizes.length <= 300 &&
+          b.sizes.split(',').every((size) => size.trim().length <= 30)
+        ) {
+          stmt = db
+            .prepare(
+              `INSERT INTO product_details(product_id,data)
+            SELECT id,json_object('sizes',?) FROM products WHERE id=?
+            ON CONFLICT(product_id) DO UPDATE SET data=json_set(CASE WHEN json_valid(data) THEN data ELSE '{}' END,'$.sizes',?)`,
+            )
+            .bind(b.sizes, Number(b.product_id), b.sizes);
+        }
+        break;
+      case 'inventory':
+        if (
+          integer(b.product_id, 1) &&
+          integer(b.delta, -1000000, 1000000) &&
+          Number(b.delta) &&
+          value(b.reason)
+        ) {
+          const pid = Number(b.product_id);
+          const delta = Number(b.delta);
+          const [update] = await db.batch([
+            db
+              .prepare(
+                'UPDATE products SET stock=stock+? WHERE id=? AND stock+?>=0',
+              )
+              .bind(delta, pid, delta),
+            db
+              .prepare(
+                'INSERT INTO stock_movements(product_id,delta,source) SELECT ?,?,? WHERE changes()=1',
+              )
+              .bind(pid, delta, 'adjustment: ' + value(b.reason)),
+          ]);
+          return update.meta.changes
+            ? Response.json(payload)
+            : problem('Product unavailable or adjustment exceeds stock', 409);
+        }
+        break;
+      case 'purchases':
+        if (b.action === 'receive' && integer(b.id, 1)) {
+          stmt = db
+            .prepare(
+              "UPDATE purchases SET status='received' WHERE id=? AND status='ordered'",
+            )
+            .bind(Number(b.id));
+        } else if (
+          value(b.supplier) &&
+          integer(b.product_id, 1) &&
+          integer(b.quantity, 1, 100000) &&
+          integer(b.unit_cost)
+        ) {
+          stmt = db
+            .prepare(
+              `INSERT INTO purchases(supplier,product_id,quantity,unit_cost)
+            SELECT ?,id,?,? FROM products WHERE id=?`,
+            )
+            .bind(
+              value(b.supplier),
+              Number(b.quantity),
+              Number(b.unit_cost),
+              Number(b.product_id),
+            );
+        }
+        break;
+      case 'finance':
+        if (
+          ['income', 'expense'].includes(b.kind) &&
+          integer(b.amount, 1) &&
+          value(b.description, 500)
+        ) {
+          stmt = db
+            .prepare(
+              'INSERT INTO ledger(kind,amount,description) VALUES(?,?,?)',
+            )
+            .bind(b.kind, Number(b.amount), value(b.description, 500));
+        }
+        break;
+      case 'coupons': {
+        const code = value(b.code, 24).toUpperCase();
+        if (
+          /^[A-Z0-9-]{2,24}$/.test(code) &&
+          integer(b.amount, 1) &&
+          integer(b.minimum) &&
+          /^\d{4}-\d{2}-\d{2}$/.test(b.expires) &&
+          Number.isFinite(Date.parse(b.expires)) &&
+          new Date(b.expires).toISOString().slice(0, 10) === b.expires &&
+          integer(b.enabled, 0, 1)
+        ) {
+          stmt = db
+            .prepare(
+              `INSERT INTO coupons VALUES(?,?,?,?,?) ON CONFLICT(code) DO UPDATE SET
+            amount=excluded.amount,minimum=excluded.minimum,expires=excluded.expires,enabled=excluded.enabled`,
+            )
+            .bind(
+              code,
+              Number(b.amount),
+              Number(b.minimum),
+              b.expires,
+              Number(b.enabled),
+            );
+        }
+        break;
+      }
+      case 'marketing':
+        if (
+          /^[a-z0-9-]{2,60}$/.test(b.slug) &&
+          value(b.title) &&
+          value(b.copy, 500) &&
+          value(b.collection) &&
+          integer(b.enabled, 0, 1)
+        ) {
+          stmt = db
+            .prepare(
+              `INSERT INTO campaigns VALUES(?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET
+            title=excluded.title,copy=excluded.copy,collection=excluded.collection,enabled=excluded.enabled`,
+            )
+            .bind(
+              b.slug,
+              value(b.title),
+              value(b.copy, 500),
+              value(b.collection),
+              Number(b.enabled),
+            );
+        }
+        break;
+      case 'setup': {
+        const setting = value(b.value, 150);
+        if (
+          (b.key === 'delivery_fee' && integer(setting, 0, 5000)) ||
+          (b.key === 'support_email' &&
+            /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(setting)) ||
+          (b.key === 'store_name' && setting)
+        ) {
+          stmt = db
+            .prepare(
+              'INSERT INTO store_settings VALUES(?,?) ON CONFLICT(key) DO UPDATE SET value=excluded.value',
+            )
+            .bind(b.key, setting);
+        }
+        break;
+      }
+      case 'organization': {
+        const email = value(b.email, 150).toLowerCase();
+        if (
+          !/^[\x21-\x7e]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(email) ||
+          email === identity.email
+        )
+          break;
+        if (b.action === 'revoke') {
+          stmt = db.prepare('DELETE FROM staff WHERE email=?').bind(email);
+        } else if (
+          value(b.name) &&
+          ['operations', 'catalog', 'finance'].includes(b.role)
+        ) {
+          const key =
+            crypto.randomUUID().replaceAll('-', '') +
+            crypto.randomUUID().replaceAll('-', '');
+          stmt = db
+            .prepare(
+              `INSERT INTO staff VALUES(?,?,?,?) ON CONFLICT(email) DO UPDATE SET
+            name=excluded.name,role=excluded.role,key_hash=excluded.key_hash`,
+            )
+            .bind(email, value(b.name), b.role, await digest(key));
+          payload = { ...payload, key };
+        }
+        break;
+      }
+      default:
+        return problem('This resource is read-only', 405);
+    }
+
+    if (!stmt) return problem('Check the required fields');
+    const result = await stmt.run();
+    return result.meta.changes
+      ? Response.json(payload, { headers: { 'Cache-Control': 'no-store' } })
+      : problem('No eligible record was changed', 409);
+  } catch (error) {
+    if (error instanceof SyntaxError) return problem('Invalid request');
+    return problem('Operation could not be completed', 503);
+  }
+}

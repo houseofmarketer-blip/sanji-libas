@@ -1,6 +1,6 @@
 import { activity, authorize, problem } from '../../../../lib/admin';
 import { variantRows } from '../../../../lib/inventory';
-import { mergeDetails } from '../../../../lib/catalog';
+import { mergeDetails, productVideoUrl } from '../../../../lib/catalog';
 
 export const dynamic = 'force-dynamic';
 
@@ -112,6 +112,19 @@ export async function POST(req) {
         return problem('Invalid additional product information');
       extra[k] = v;
     }
+    if (p.video && !productVideoUrl(p.video)) {
+      const prior =
+        p.id &&
+        (await db
+          .prepare(
+            `SELECT CASE WHEN json_valid(data) THEN json_extract(data,'$.video') END AS video
+        FROM product_details WHERE product_id=?`,
+          )
+          .bind(p.id)
+          .first());
+      if (prior?.video !== p.video)
+        return problem('Enter a valid HTTPS YouTube video URL');
+    } else extra.video = productVideoUrl(p.video) || '';
     const gallery = p.galleryImages ?? [];
     if (
       !Array.isArray(gallery) ||

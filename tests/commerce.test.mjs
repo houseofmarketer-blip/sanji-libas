@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
 
 const base = process.env.TEST_BASE_URL || 'http://localhost:3000';
-const owner = process.env.TEST_OWNER_EMAIL || 'sajibrayhan2002@gmail.com';
+const owner = process.env.TEST_OWNER_EMAIL;
 const key = process.env.TEST_ADMIN_KEY;
+if (key) assert.ok(owner, 'Set TEST_OWNER_EMAIL for the isolated test Worker');
 const auth = (email, secret) =>
   'Basic ' + Buffer.from(email + ':' + secret).toString('base64');
 

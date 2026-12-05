@@ -22,6 +22,19 @@ test('operations migration preserves legacy catalog details, stock and orders', 
     db.exec(migration('0005_security_reviews_finance.sql'));
     db.exec(migration('0006_staff_revocation.sql'));
     db.exec(migration('0007_variant_returns.sql'));
+    db.exec(migration('0008_rollback_order_lines.sql'));
+    db.exec(`INSERT INTO orders(id,customer_name,phone,address,total)
+      VALUES('1700000000000124','Rollback order','01700000000','Address in Dhaka',1500);
+      INSERT INTO order_items(order_id,product_id,size,quantity,unit_price)
+      VALUES('1700000000000124',1,'S',1,1500);`);
+    assert.equal(
+      db
+        .prepare(
+          'SELECT COUNT(*) AS missing FROM order_items WHERE line_key IS NULL',
+        )
+        .get().missing,
+      0,
+    );
     assert.equal(
       db.prepare('SELECT length(line_key) AS n FROM order_items').get().n,
       32,

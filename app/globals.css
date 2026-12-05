@@ -831,3 +831,8 @@ header nav details[open] summary {
 .item-restock input {
   width: 70px;
 }
+
+.product-video {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}

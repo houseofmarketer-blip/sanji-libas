@@ -9,7 +9,8 @@
     "preview": "opennextjs-cloudflare build && opennextjs-cloudflare preview",
     "deploy": "opennextjs-cloudflare build && opennextjs-cloudflare deploy",
     "test": "node --test",
-    "test:browser": "node scripts/browser-flow.cjs"
+    "test:browser": "node scripts/browser-flow.cjs",
+    "test:admin": "node scripts/admin-audit.cjs"
   },
   "dependencies": {
     "@opennextjs/cloudflare": "^1.0.0",

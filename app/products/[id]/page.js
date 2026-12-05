@@ -8,6 +8,7 @@ import {
   productSizes,
   productPath,
   productColors,
+  productVideoUrl,
   variantStock,
 } from '../../../lib/catalog';
 
@@ -59,6 +60,7 @@ export default async function Page({ params }) {
     permanentRedirect(productPath(p));
   const image = imageUrl(p);
   const colors = productColors(p);
+  const video = productVideoUrl(p.video);
   const sellable = productSizes(p).some((size) =>
     (colors.length ? colors : ['']).some(
       (color) => variantStock(p, size, color) > 0,
@@ -117,6 +119,18 @@ export default async function Page({ params }) {
       <a href="/">Sanji Libas / Shop</a>
       <h1>{p.name}</h1>
       <ProductGallery product={p} />
+      {video && (
+        <p>
+          <a
+            className="product-video"
+            href={video}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            Watch product video on YouTube
+          </a>
+        </p>
+      )}
       <p>
         {p.group} · {p.category}
       </p>

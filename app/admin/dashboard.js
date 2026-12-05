@@ -138,8 +138,11 @@ export default function Dashboard({ request }) {
               {summary.lowStock.length ? (
                 <ul>
                   {summary.lowStock.map((row) => (
-                    <li key={row.id}>
-                      {row.name} · {row.stock} remaining
+                    <li key={row.id + ':' + (row.variant_id || 'pooled')}>
+                      {[row.name, row.size, row.color]
+                        .filter(Boolean)
+                        .join(' · ')}{' '}
+                      · {row.stock} remaining
                     </li>
                   ))}
                 </ul>

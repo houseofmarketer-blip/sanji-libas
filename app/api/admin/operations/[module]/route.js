@@ -343,7 +343,8 @@ async function shipment(db, env, b) {
   if (
     !provider ||
     !tracking ||
-    !['booked', 'in transit', 'delivered', 'returned'].includes(b.status)
+    typeof b.status !== 'string' ||
+    b.status.length > 50
   ) {
     return problem('Enter a courier, tracking code and shipment status');
   }
@@ -351,10 +352,21 @@ async function shipment(db, env, b) {
     .prepare(
       `INSERT INTO shipments(order_id,provider,tracking,status)
     SELECT id,?,?,? FROM orders WHERE id=? AND status IN ('confirmed','processing','courier','on_the_way','delivered','refunded')
+    AND (? IN ('booked','in transit','delivered','returned') OR
+         EXISTS(SELECT 1 FROM shipments WHERE order_id=orders.id AND status=? AND provider=? AND tracking=?))
     ON CONFLICT(order_id) DO UPDATE SET provider=excluded.provider,tracking=excluded.tracking,
     status=excluded.status,updated_at=CURRENT_TIMESTAMP WHERE shipments.status<>'booking' OR shipments.updated_at<datetime('now','-2 minutes')`,
     )
-    .bind(provider, tracking, b.status, orderId)
+    .bind(
+      provider,
+      tracking,
+      b.status,
+      orderId,
+      b.status,
+      b.status,
+      provider,
+      tracking,
+    )
     .run();
   return result.meta.changes
     ? Response.json({ ok: true })
@@ -380,7 +392,7 @@ export async function POST(req, { params }) {
         break;
       case 'groups': {
         const name = value(b.name);
-        const phone = value(b.phone, 11);
+        const phone = typeof b.phone === 'string' ? b.phone.trim() : '';
         if (!name || (phone && !/^01\d{9}$/.test(phone))) break;
         if (!phone) {
           stmt = db
@@ -415,7 +427,7 @@ export async function POST(req, { params }) {
         if (
           value(b.from_account) &&
           value(b.to_account) &&
-          b.from_account !== b.to_account &&
+          value(b.from_account) !== value(b.to_account) &&
           integer(b.amount, 1)
         ) {
           stmt = db

@@ -130,7 +130,8 @@ export default function Admin() {
     [identity, setIdentity] = useState(null),
     [categories, setCategories] = useState([]),
     [brands, setBrands] = useState([]),
-    [global, setGlobal] = useState(null);
+    [global, setGlobal] = useState(null),
+    [loadingProduct, setLoadingProduct] = useState(false);
   const steps = [
     'Basics',
     'Pricing',
@@ -180,7 +181,7 @@ export default function Admin() {
     ...Object.fromEntries(orderFilters),
     page: orderPage,
   }).toString();
-  const collections = { ...catalog };
+  const collections = Object.assign(Object.create(null), catalog);
   for (const row of categories)
     collections[row.collection] = [
       ...new Set([...(collections[row.collection] || []), row.name]),
@@ -199,19 +200,24 @@ export default function Admin() {
     }
   }
   async function editProduct(id) {
+    if (loadingProduct) return;
+    setGlobal(null);
+    S('Products');
+    setLoadingProduct(true);
+    M('');
     try {
       const product = await adminRequest('/api/admin/products?id=' + id);
       if (product.archived_at) {
         M('Restore this product to edit it');
         return;
       }
-      setGlobal(null);
-      S('Products');
       F({ ...product, originalStock: product.stock });
       Step(0);
       window.scrollTo(0, 0);
     } catch (error) {
       M(error.message);
+    } finally {
+      setLoadingProduct(false);
     }
   }
   async function refreshProducts() {
@@ -391,7 +397,7 @@ export default function Admin() {
   }
   async function save(e, active = form.active) {
     e.preventDefault();
-    if (busy) return;
+    if (busy || loadingProduct) return;
     if (!form.name.trim()) {
       Step(0);
       M('Enter a product name');
@@ -616,7 +622,7 @@ export default function Admin() {
         </section>
       ) : (
         <section className={'sl-shell ' + (collapsed ? 'compact' : '')}>
-          <div className="sl-side">
+          <div className="sl-side" id="admin-sidebar">
             <div className="storebrand">
               <span>SL</span>
               <div>
@@ -745,6 +751,8 @@ export default function Admin() {
               <div className="crumb">
                 <button
                   aria-label="Toggle sidebar"
+                  aria-expanded={!collapsed}
+                  aria-controls="admin-sidebar"
                   onClick={() => Collapse(!collapsed)}
                 >
                   ☰
@@ -829,374 +837,393 @@ export default function Admin() {
                 </>
               ) : tab === 'Products' ? (
                 <>
-                  <div className="editorbar">
-                    <div>
-                      <small>
-                        Products / {form.id ? 'Edit' : 'New product'}
-                      </small>
-                      <h2>{form.name || 'Untitled product'}</h2>
-                    </div>
-                    <div className="editoractions">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          F(empty);
-                          Step(0);
-                        }}
-                      >
-                        Cancel
-                      </button>
-                      <button disabled={busy} onClick={(e) => save(e, 0)}>
-                        Save as draft
-                      </button>
-                      <button disabled={busy} onClick={(e) => save(e, 1)}>
-                        Publish
-                      </button>
-                    </div>
-                  </div>
-                  <div className="steps">
-                    {steps.map((s, i) => (
-                      <button
-                        key={s}
-                        className={step === i ? 'current' : ''}
-                        onClick={() => Step(i)}
-                      >
-                        <span>{i + 1}</span>
-                        {s}
-                      </button>
-                    ))}
-                  </div>
-                  <div className="editorlayout">
-                    <form
-                      onSubmit={(e) => save(e)}
-                      className="sl-form-card editorform"
-                    >
-                      <h3>{steps[step]}</h3>
-                      {step === 0 ? (
-                        <>
-                          <p>What customers see first</p>
-                          <label>
-                            Product name *
-                            <input
-                              required
-                              maxLength={150}
-                              value={form.name}
-                              onChange={(e) =>
-                                F({ ...form, name: e.target.value })
-                              }
-                            />
-                          </label>
-                          <div className="sl-fields">
-                            <label>
-                              Category
-                              <select
-                                value={form.group}
-                                onChange={(e) =>
-                                  F({
-                                    ...form,
-                                    group: e.target.value,
-                                    category: collections[e.target.value][0],
-                                  })
-                                }
-                              >
-                                {[
-                                  ...new Set([
-                                    ...Object.keys(collections),
-                                    form.group,
-                                  ]),
-                                ].map((g) => (
-                                  <option key={g}>{g}</option>
-                                ))}
-                              </select>
-                            </label>
-                            <label>
-                              Subcategory
-                              <select
-                                value={form.category}
-                                onChange={(e) =>
-                                  F({ ...form, category: e.target.value })
-                                }
-                              >
-                                {[
-                                  ...new Set([
-                                    ...(collections[form.group] || []),
-                                    form.category,
-                                  ]),
-                                ].map((g) => (
-                                  <option key={g}>{g}</option>
-                                ))}
-                              </select>
-                            </label>
-                          </div>
-                          <label>
-                            Brand
-                            <input
-                              list="admin-brands"
-                              value={form.brand || ''}
-                              onChange={(e) =>
-                                F({ ...form, brand: e.target.value })
-                              }
-                            />
-                            <datalist id="admin-brands">
-                              {brands.map((b) => (
-                                <option key={b.name} value={b.name} />
-                              ))}
-                            </datalist>
-                          </label>
-                          <label>
-                            Detailed description
-                            <textarea
-                              rows={7}
-                              value={form.description || ''}
-                              onChange={(e) =>
-                                F({ ...form, description: e.target.value })
-                              }
-                            />
-                          </label>
-                          <label>Media</label>
-                          <label className="uploadbox">
-                            {form.image ? (
-                              <img src={form.image} alt="Product preview" />
-                            ) : (
-                              <span>＋ Add media · Browse images</span>
-                            )}
-                            <input
-                              type="file"
-                              accept="image/jpeg,image/png,image/webp"
-                              onChange={(e) => uploadImage(e.target.files?.[0])}
-                            />
-                          </label>
+                  {loadingProduct ? (
+                    <p role="status">Loading product…</p>
+                  ) : (
+                    <>
+                      <div className="editorbar">
+                        <div>
+                          <small>
+                            Products / {form.id ? 'Edit' : 'New product'}
+                          </small>
+                          <h2>{form.name || 'Untitled product'}</h2>
+                        </div>
+                        <div className="editoractions">
                           <button
                             type="button"
-                            onClick={() => F({ ...form, image: '' })}
+                            onClick={() => {
+                              F(empty);
+                              Step(0);
+                            }}
                           >
-                            Remove image
+                            Cancel
                           </button>
-                          <label>
-                            Image URL (optional)
-                            <input
-                              value={
-                                form.image?.startsWith('data:')
-                                  ? ''
-                                  : form.image || ''
-                              }
-                              onChange={(e) =>
-                                F({ ...form, image: e.target.value })
-                              }
-                            />
-                          </label>
-                          <label>
-                            Gallery images
-                            <input
-                              aria-label="Gallery images"
-                              type="file"
-                              multiple
-                              accept="image/jpeg,image/png,image/webp"
-                              disabled={busy}
-                              onChange={(event) =>
-                                uploadGallery(
-                                  Array.from(event.target.files || []),
-                                )
-                              }
-                            />
-                          </label>
-                          <div className="admin-gallery">
-                            {(form.galleryImages || []).map((image, index) => (
-                              <div key={index}>
-                                <img
-                                  src={image}
-                                  alt={'Gallery image ' + (index + 1)}
-                                />
-                                <button
-                                  type="button"
-                                  disabled={busy}
-                                  onClick={() =>
-                                    F((old) => ({
-                                      ...old,
-                                      galleryImages: old.galleryImages.filter(
-                                        (_, i) => i !== index,
-                                      ),
-                                    }))
+                          <button disabled={busy} onClick={(e) => save(e, 0)}>
+                            Save as draft
+                          </button>
+                          <button disabled={busy} onClick={(e) => save(e, 1)}>
+                            Publish
+                          </button>
+                        </div>
+                      </div>
+                      <div className="steps">
+                        {steps.map((s, i) => (
+                          <button
+                            key={s}
+                            className={step === i ? 'current' : ''}
+                            onClick={() => Step(i)}
+                          >
+                            <span>{i + 1}</span>
+                            {s}
+                          </button>
+                        ))}
+                      </div>
+                      <div className="editorlayout">
+                        <form
+                          onSubmit={(e) => save(e)}
+                          className="sl-form-card editorform"
+                        >
+                          <h3>{steps[step]}</h3>
+                          {step === 0 ? (
+                            <>
+                              <p>What customers see first</p>
+                              <label>
+                                Product name *
+                                <input
+                                  required
+                                  maxLength={150}
+                                  value={form.name}
+                                  onChange={(e) =>
+                                    F({ ...form, name: e.target.value })
                                   }
-                                >
-                                  Remove
-                                </button>
+                                />
+                              </label>
+                              <div className="sl-fields">
+                                <label>
+                                  Category
+                                  <select
+                                    value={form.group}
+                                    onChange={(e) =>
+                                      F({
+                                        ...form,
+                                        group: e.target.value,
+                                        category:
+                                          collections[e.target.value][0],
+                                      })
+                                    }
+                                  >
+                                    {[
+                                      ...new Set([
+                                        ...Object.keys(collections),
+                                        form.group,
+                                      ]),
+                                    ].map((g) => (
+                                      <option key={g}>{g}</option>
+                                    ))}
+                                  </select>
+                                </label>
+                                <label>
+                                  Subcategory
+                                  <select
+                                    value={form.category}
+                                    onChange={(e) =>
+                                      F({ ...form, category: e.target.value })
+                                    }
+                                  >
+                                    {[
+                                      ...new Set([
+                                        ...(collections[form.group] || []),
+                                        form.category,
+                                      ]),
+                                    ].map((g) => (
+                                      <option key={g}>{g}</option>
+                                    ))}
+                                  </select>
+                                </label>
                               </div>
-                            ))}
-                          </div>
-                          <label>
-                            YouTube video URL
-                            <input
-                              value={form.video || ''}
-                              onChange={(e) =>
-                                F({ ...form, video: e.target.value })
-                              }
-                            />
-                          </label>
-                        </>
-                      ) : step === 1 ? (
-                        <>
-                          {[
-                            ['price', 'Regular price (৳)'],
-                            ['sale_price', 'Sale price (৳)'],
-                            ['purchase_cost', 'Purchase cost (৳)'],
-                          ].map(([key, label]) => (
-                            <label key={key}>
-                              {label}
+                              <label>
+                                Brand
+                                <input
+                                  list="admin-brands"
+                                  value={form.brand || ''}
+                                  onChange={(e) =>
+                                    F({ ...form, brand: e.target.value })
+                                  }
+                                />
+                                <datalist id="admin-brands">
+                                  {brands.map((b) => (
+                                    <option key={b.name} value={b.name} />
+                                  ))}
+                                </datalist>
+                              </label>
+                              <label>
+                                Detailed description
+                                <textarea
+                                  rows={7}
+                                  value={form.description || ''}
+                                  onChange={(e) =>
+                                    F({ ...form, description: e.target.value })
+                                  }
+                                />
+                              </label>
+                              <label>Media</label>
+                              <label className="uploadbox">
+                                {form.image ? (
+                                  <img src={form.image} alt="Product preview" />
+                                ) : (
+                                  <span>＋ Add media · Browse images</span>
+                                )}
+                                <input
+                                  type="file"
+                                  accept="image/jpeg,image/png,image/webp"
+                                  onChange={(e) =>
+                                    uploadImage(e.target.files?.[0])
+                                  }
+                                />
+                              </label>
+                              <button
+                                type="button"
+                                onClick={() => F({ ...form, image: '' })}
+                              >
+                                Remove image
+                              </button>
+                              <label>
+                                Image URL (optional)
+                                <input
+                                  value={
+                                    form.image?.startsWith('data:')
+                                      ? ''
+                                      : form.image || ''
+                                  }
+                                  onChange={(e) =>
+                                    F({ ...form, image: e.target.value })
+                                  }
+                                />
+                              </label>
+                              <label>
+                                Gallery images
+                                <input
+                                  aria-label="Gallery images"
+                                  type="file"
+                                  multiple
+                                  accept="image/jpeg,image/png,image/webp"
+                                  disabled={busy}
+                                  onChange={(event) =>
+                                    uploadGallery(
+                                      Array.from(event.target.files || []),
+                                    )
+                                  }
+                                />
+                              </label>
+                              <div className="admin-gallery">
+                                {(form.galleryImages || []).map(
+                                  (image, index) => (
+                                    <div key={index}>
+                                      <img
+                                        src={image}
+                                        alt={'Gallery image ' + (index + 1)}
+                                      />
+                                      <button
+                                        type="button"
+                                        disabled={busy}
+                                        onClick={() =>
+                                          F((old) => ({
+                                            ...old,
+                                            galleryImages:
+                                              old.galleryImages.filter(
+                                                (_, i) => i !== index,
+                                              ),
+                                          }))
+                                        }
+                                      >
+                                        Remove
+                                      </button>
+                                    </div>
+                                  ),
+                                )}
+                              </div>
+                              <label>
+                                YouTube video URL
+                                <input
+                                  value={form.video || ''}
+                                  onChange={(e) =>
+                                    F({ ...form, video: e.target.value })
+                                  }
+                                />
+                              </label>
+                            </>
+                          ) : step === 1 ? (
+                            <>
+                              {[
+                                ['price', 'Regular price (৳)'],
+                                ['sale_price', 'Sale price (৳)'],
+                                ['purchase_cost', 'Purchase cost (৳)'],
+                              ].map(([key, label]) => (
+                                <label key={key}>
+                                  {label}
+                                  <input
+                                    type="number"
+                                    min="0"
+                                    required={key === 'price'}
+                                    value={form[key] ?? ''}
+                                    onChange={(e) =>
+                                      F({
+                                        ...form,
+                                        [key]:
+                                          e.target.value === '' &&
+                                          key !== 'price'
+                                            ? null
+                                            : Number(e.target.value),
+                                      })
+                                    }
+                                  />
+                                </label>
+                              ))}
+                              {[
+                                ['sku', 'SKU'],
+                                ['barcode', 'Barcode'],
+                              ].map(([key, label]) => (
+                                <label key={key}>
+                                  {label}
+                                  <input
+                                    maxLength={80}
+                                    value={form[key] || ''}
+                                    onChange={(e) =>
+                                      F({ ...form, [key]: e.target.value })
+                                    }
+                                  />
+                                </label>
+                              ))}
+                            </>
+                          ) : step === 2 ? (
+                            <label>
+                              Stock quantity
                               <input
                                 type="number"
                                 min="0"
-                                required={key === 'price'}
-                                value={form[key] ?? ''}
+                                disabled={!!form.variant_tracked}
+                                value={form.stock}
                                 onChange={(e) =>
+                                  F({ ...form, stock: Number(e.target.value) })
+                                }
+                              />
+                            </label>
+                          ) : step === 3 ? (
+                            <>
+                              {[
+                                ['sizes', 'Sizes'],
+                                ['color', 'Colors (comma separated)'],
+                                ['size_guide', 'Size guide'],
+                                ['fabric', 'Fabric'],
+                              ].map(([k, v]) => (
+                                <label key={k}>
+                                  {v}
+                                  <input
+                                    value={form[k] || ''}
+                                    onChange={(e) =>
+                                      F({ ...form, [k]: e.target.value })
+                                    }
+                                  />
+                                </label>
+                              ))}
+                            </>
+                          ) : step === 4 ? (
+                            <>
+                              <p>
+                                Delivery fees are configured separately at
+                                checkout.
+                              </p>
+                              {[
+                                ['tags', 'Search tags'],
+                                ['meta_title', 'SEO title'],
+                                ['meta_description', 'SEO description'],
+                                ['meta_image', 'Meta image URL'],
+                              ].map(([k, v]) => (
+                                <label key={k}>
+                                  {v}
+                                  <input
+                                    value={form[k] || ''}
+                                    onChange={(e) =>
+                                      F({ ...form, [k]: e.target.value })
+                                    }
+                                  />
+                                </label>
+                              ))}
+                              <button
+                                type="button"
+                                onClick={() =>
                                   F({
                                     ...form,
-                                    [key]:
-                                      e.target.value === '' && key !== 'price'
-                                        ? null
-                                        : Number(e.target.value),
+                                    meta_title: form.name,
+                                    meta_description: (
+                                      form.description ||
+                                      form.name + ' — ' + form.category
+                                    ).slice(0, 160),
                                   })
                                 }
-                              />
-                            </label>
-                          ))}
-                          {[
-                            ['sku', 'SKU'],
-                            ['barcode', 'Barcode'],
-                          ].map(([key, label]) => (
-                            <label key={key}>
-                              {label}
-                              <input
-                                maxLength={80}
-                                value={form[key] || ''}
-                                onChange={(e) =>
-                                  F({ ...form, [key]: e.target.value })
-                                }
-                              />
-                            </label>
-                          ))}
-                        </>
-                      ) : step === 2 ? (
-                        <label>
-                          Stock quantity
-                          <input
-                            type="number"
-                            min="0"
-                            disabled={!!form.variant_tracked}
-                            value={form.stock}
-                            onChange={(e) =>
-                              F({ ...form, stock: Number(e.target.value) })
-                            }
-                          />
-                        </label>
-                      ) : step === 3 ? (
-                        <>
-                          {[
-                            ['sizes', 'Sizes'],
-                            ['color', 'Colors (comma separated)'],
-                            ['size_guide', 'Size guide'],
-                            ['fabric', 'Fabric'],
-                          ].map(([k, v]) => (
-                            <label key={k}>
-                              {v}
-                              <input
-                                value={form[k] || ''}
-                                onChange={(e) =>
-                                  F({ ...form, [k]: e.target.value })
-                                }
-                              />
-                            </label>
-                          ))}
-                        </>
-                      ) : step === 4 ? (
-                        <>
-                          <p>
-                            Delivery fees are configured separately at checkout.
-                          </p>
-                          {[
-                            ['tags', 'Search tags'],
-                            ['meta_title', 'SEO title'],
-                            ['meta_description', 'SEO description'],
-                            ['meta_image', 'Meta image URL'],
-                          ].map(([k, v]) => (
-                            <label key={k}>
-                              {v}
-                              <input
-                                value={form[k] || ''}
-                                onChange={(e) =>
-                                  F({ ...form, [k]: e.target.value })
-                                }
-                              />
-                            </label>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={() =>
-                              F({
-                                ...form,
-                                meta_title: form.name + ' | Sanji Libas',
-                                meta_description: (
-                                  form.description ||
-                                  form.name + ' — ' + form.category
-                                ).slice(0, 160),
-                              })
-                            }
-                          >
-                            Suggest SEO metadata
-                          </button>
-                        </>
-                      ) : (
-                        <>
-                          <h3>{form.name || 'Untitled'}</h3>
-                          <p>
-                            {form.group} / {form.category} · ৳{form.price} ·{' '}
-                            {form.stock} in stock
-                          </p>
-                          <p>{form.description}</p>
-                          <button
-                            type="button"
-                            disabled={busy}
-                            onClick={(e) => save(e, 1)}
-                          >
-                            Publish product
-                          </button>
-                        </>
-                      )}
-                      <div className="editoractions">
-                        <button
-                          type="button"
-                          disabled={step === 0}
-                          onClick={() => Step(step - 1)}
-                        >
-                          Back
-                        </button>
-                        {step < 5 && (
-                          <button type="button" onClick={() => Step(step + 1)}>
-                            Continue to {steps[step + 1]} →
-                          </button>
-                        )}
-                      </div>
-                    </form>
-                    <aside className="previewpanel">
-                      <div className="sl-form-card">
-                        <h3>Status</h3>
-                        <p>{form.active ? 'Active' : 'Draft'}</p>
-                        <small>Publish to make visible on your website.</small>
-                      </div>
-                      <div className="sl-form-card">
-                        <div className="previewimage">
-                          {form.image ? (
-                            <img src={form.image} alt="Cover preview" />
+                              >
+                                Suggest SEO metadata
+                              </button>
+                            </>
                           ) : (
-                            'Your cover photo shows here'
+                            <>
+                              <h3>{form.name || 'Untitled'}</h3>
+                              <p>
+                                {form.group} / {form.category} · ৳{form.price} ·{' '}
+                                {form.stock} in stock
+                              </p>
+                              <p>{form.description}</p>
+                              <button
+                                type="button"
+                                disabled={busy}
+                                onClick={(e) => save(e, 1)}
+                              >
+                                Publish product
+                              </button>
+                            </>
                           )}
-                        </div>
-                        <small>STOREFRONT PREVIEW</small>
-                        <b>{form.name || 'Product name'}</b>
-                        <span>৳{form.price}</span>
+                          <div className="editoractions">
+                            <button
+                              type="button"
+                              disabled={step === 0}
+                              onClick={() => Step(step - 1)}
+                            >
+                              Back
+                            </button>
+                            {step < 5 && (
+                              <button
+                                type="button"
+                                onClick={() => Step(step + 1)}
+                              >
+                                Continue to {steps[step + 1]} →
+                              </button>
+                            )}
+                          </div>
+                        </form>
+                        <aside className="previewpanel">
+                          <div className="sl-form-card">
+                            <h3>Status</h3>
+                            <p>{form.active ? 'Active' : 'Draft'}</p>
+                            <small>
+                              Publish to make visible on your website.
+                            </small>
+                          </div>
+                          <div className="sl-form-card">
+                            <div className="previewimage">
+                              {form.image ? (
+                                <img src={form.image} alt="Cover preview" />
+                              ) : (
+                                'Your cover photo shows here'
+                              )}
+                            </div>
+                            <small>STOREFRONT PREVIEW</small>
+                            <b>{form.name || 'Product name'}</b>
+                            <span>৳{form.price}</span>
+                          </div>
+                        </aside>
                       </div>
-                    </aside>
-                  </div>
+                    </>
+                  )}
                   <div style={{ overflowX: 'auto' }}>
                     <table
                       style={{
@@ -1248,6 +1275,7 @@ export default function Admin() {
                               </button>
                               <button
                                 type="button"
+                                disabled={!!p.archived_at || loadingProduct}
                                 onClick={() => editProduct(p.id)}
                               >
                                 Edit
@@ -1977,7 +2005,13 @@ export default function Admin() {
             }
             @media (max-width: 700px) {
               .sl-shell {
-                grid-template-columns: 1fr;
+                grid-template-columns: minmax(0, 1fr);
+              }
+              .sl-shell.compact {
+                grid-template-columns: minmax(0, 1fr);
+              }
+              .sl-shell.compact .sl-work {
+                grid-row: 1;
               }
               .sl-side {
                 position: static;

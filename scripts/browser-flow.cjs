@@ -6,8 +6,11 @@ assert.ok(
   'Use a local test database',
 );
 const key = process.env.TEST_ADMIN_KEY;
-const owner = process.env.TEST_OWNER_EMAIL || 'sajibrayhan2002@gmail.com';
-assert.ok(key, 'Set TEST_ADMIN_KEY to the test preview key');
+const owner = process.env.TEST_OWNER_EMAIL;
+assert.ok(
+  owner && key,
+  'Set TEST_OWNER_EMAIL and TEST_ADMIN_KEY for the local preview',
+);
 const authorization =
   'Basic ' + Buffer.from(owner + ':' + key).toString('base64');
 
@@ -66,6 +69,27 @@ const authorization =
       .last()
       .click();
     await page.getByLabel('Colors').fill('Ivory, Rust');
+    await page
+      .getByRole('button', { name: 'Basics', exact: false })
+      .first()
+      .click();
+    await page
+      .getByLabel('YouTube video URL')
+      .fill('https://youtu.be/abcdefghijk');
+    await page
+      .getByRole('button', { name: 'Remove image', exact: true })
+      .click();
+    await page.locator('.uploadbox input[type=file]').setInputFiles(image);
+    await page.locator('.uploadbox img').waitFor();
+    const gallery = page.locator('.admin-gallery');
+    await gallery
+      .getByRole('button', { name: 'Remove', exact: true })
+      .first()
+      .click();
+    await page
+      .getByLabel('Gallery images')
+      .setInputFiles([{ ...image, name: 'qa-replacement.png' }]);
+    await gallery.locator('img').nth(1).waitFor();
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await page.getByText('Product saved successfully').waitFor();
 
@@ -92,6 +116,13 @@ const authorization =
     await page.getByRole('heading', { name: 'New arrivals' }).waitFor();
     await page.getByRole('link', { name: product }).first().click();
     await page.getByRole('heading', { name: product, exact: true }).waitFor();
+    const video = page.getByRole('link', {
+      name: 'Watch product video on YouTube',
+    });
+    assert.equal(
+      await video.getAttribute('href'),
+      'https://www.youtube.com/watch?v=abcdefghijk',
+    );
     await page.getByRole('button', { name: 'Show photo 2' }).click();
     await page.getByRole('button', { name: 'Zoom product photo' }).click();
     await page
@@ -133,6 +164,10 @@ const authorization =
     await page.getByLabel('Checkout language').selectOption('bn');
     await page.getByRole('heading', { name: 'চেকআউট', exact: true }).waitFor();
     await page.getByLabel('Checkout language').selectOption('en');
+    assert.ok(await page.getByRole('radio', { name: /bKash/ }).isDisabled());
+    assert.ok(
+      await page.getByRole('radio', { name: /Online payment/ }).isDisabled(),
+    );
     await page.getByRole('radio', { name: /Outside Dhaka/ }).check();
     await page.getByLabel('Full name').fill('Checkout QA');
     await page.getByLabel('Phone number').fill('01700000000');
@@ -225,11 +260,9 @@ const authorization =
     await page.getByLabel('Delivered order number').fill(orderId);
     await page.getByRole('button', { name: 'Find order items' }).click();
     await page.getByLabel('Return quantity').fill('1');
-    const itemReturnForm = page
-      .locator('form')
-      .filter({
-        has: page.getByRole('button', { name: 'Request item return' }),
-      });
+    const itemReturnForm = page.locator('form').filter({
+      has: page.getByRole('button', { name: 'Request item return' }),
+    });
     await itemReturnForm
       .getByLabel('Return reason')
       .fill('Browser return test');
@@ -242,6 +275,10 @@ const authorization =
     await returnRow
       .getByText('Merchandise refund ৳1260.', { exact: false })
       .waitFor();
+    await returnRow
+      .getByRole('button', { name: 'Cancel', exact: true })
+      .click();
+    await returnRow.getByRole('button', { name: 'Review refund' }).click();
     await returnRow.getByRole('button', { name: 'Record item refund' }).click();
     await returnRow.getByText('refunded', { exact: true }).waitFor();
     await page.goto(base + '/track?order=' + orderId);

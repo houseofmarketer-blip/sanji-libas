@@ -12,9 +12,9 @@ npx wrangler d1 migrations apply DB --local
 npm run dev
 ```
 
-For admin access, put a development-only `ADMIN_ACCESS_KEY` in the ignored `.dev.vars` file. Optionally define `OWNER_EMAIL` and `OWNER_NAME`. The default owner email is the address used by the existing admin login. Sign in at `/admin`. The owner can issue and revoke access keys for catalog, operations and finance staff in Organization. Reissuing a key expires the old key. Keys are displayed once.
+For local admin access, put `OWNER_EMAIL` and a development-only `ADMIN_ACCESS_KEY` of at least 24 characters in the ignored `.dev.vars` file. Optionally define `OWNER_NAME`. Sign in at `/admin`. The owner can issue and revoke access keys for catalog, operations and finance staff in Organization. Reissuing a key expires the old key. Keys are displayed once.
 
-For the production-shaped local check, run `npm run preview`. With the local preview running, set `TEST_ADMIN_KEY` to the development key and run `npm test`. Set `TEST_BASE_URL` and `TEST_OWNER_EMAIL` when using a different local address or owner. The integration test writes test orders and stock to the local database. Use an isolated local database.
+For the production-shaped local check, run `npm run preview`. With the local preview running, set `TEST_ADMIN_KEY` and `TEST_OWNER_EMAIL` to the local Worker credentials and run `npm test`. Set `TEST_BASE_URL` when using a different loopback URL. The integration test writes test orders and stock to the local database. Use an isolated local database.
 
 ## Store operations
 
@@ -29,10 +29,12 @@ For the production-shaped local check, run `npm run preview`. With the local pre
 
 1. Verify that `DB` in `wrangler.jsonc` is the currently deployed database. Export a backup using Cloudflare's D1 export workflow, or record a D1 Time Travel point. Test migrations on a staging copy containing legacy data.
 2. Apply `npx wrangler d1 migrations apply DB --remote` to the selected production database before deploying this Worker. The baseline uses idempotent table creation. The operations migration adds tables, indexes and triggers without rewriting existing rows. Preserve the old worker and backup until checkout and fulfillment have been verified.
-3. Configure a high-entropy `ADMIN_ACCESS_KEY` with `npx wrangler secret put ADMIN_ACCESS_KEY`. Optionally set `OWNER_EMAIL` and `OWNER_NAME`. To enable booking, set both Steadfast secrets and verify one booking from a merchant-approved test order.
-4. Run `npm run deploy` using a Cloudflare identity with Workers and D1 permissions. In the Worker custom domains settings, attach `www.sanjilibas.com` in the domain's Cloudflare zone. Confirm TLS, the storefront, `/admin`, robots.txt and sitemap.xml on that URL. Configure an apex redirect if the zone already uses the apex for this shop.
+3. Prepare the production `OWNER_EMAIL` and high-entropy `ADMIN_ACCESS_KEY` as Worker secrets. Optionally configure `OWNER_NAME`. Use the release runbook for provisioning and deployment after approval.
+4. Use the reviewed commands in the release runbook with a Cloudflare identity that has Workers and D1 permissions. In the Worker custom domains settings, attach `www.sanjilibas.com` in the domain's Cloudflare zone. Confirm TLS, the storefront, `/admin`, robots.txt and sitemap.xml on that URL. Configure an apex redirect if the zone already uses the apex for this shop.
 
 ## Handover
 
 - [Admin operations guide](docs/operations.md)
 - [Release, credentials, backups and maintenance](docs/release.md)
+
+See the [launch audit and checklist](docs/launch-audit.md) for verification scope and explicit release gates.

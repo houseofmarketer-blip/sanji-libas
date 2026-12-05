@@ -66,9 +66,16 @@ export async function GET(req) {
       data.lowStock = (
         await db
           .prepare(
-            `SELECT id,name,stock FROM products WHERE active=1 AND archived_at IS NULL
-        AND stock<=COALESCE((SELECT CAST(value AS INTEGER) FROM store_settings WHERE key='low_stock_threshold'),5)
-        ORDER BY stock,id LIMIT 20`,
+            `WITH alert_threshold AS (
+                SELECT COALESCE((SELECT CAST(NULLIF(value,'') AS INTEGER) FROM store_settings WHERE key='low_stock_threshold'),5) AS quantity
+              )
+              SELECT p.id,p.name,p.stock,NULL AS variant_id,NULL AS size,NULL AS color FROM products p,alert_threshold t
+              WHERE p.active=1 AND p.archived_at IS NULL AND p.variant_tracked=0 AND p.stock<=t.quantity
+              UNION ALL
+              SELECT p.id,p.name,v.stock,v.id,v.size,v.color FROM products p JOIN product_variants v ON v.product_id=p.id
+              CROSS JOIN alert_threshold t
+              WHERE p.active=1 AND p.archived_at IS NULL AND p.variant_tracked=1 AND v.stock<=t.quantity
+              ORDER BY stock,id,variant_id LIMIT 20`,
           )
           .all()
       ).results;

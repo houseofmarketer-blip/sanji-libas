@@ -4,6 +4,7 @@ import {
   measurements,
   productSizes,
   productColors,
+  productVideoUrl,
   variantStock,
   productPath,
 } from '../lib/catalog';
@@ -81,7 +82,7 @@ export default function Storefront({
     [maxPrice, X] = useState('');
   const [custom, setCustom] = useState({}),
     [store] = useState(initialStore || { settings: {}, campaigns: [] });
-  const collections = { ...groups };
+  const collections = Object.assign(Object.create(null), groups);
   for (const product of products)
     collections[product.group] = [
       ...new Set([...(collections[product.group] || []), product.category]),
@@ -169,7 +170,11 @@ export default function Storefront({
       (p) =>
         (group === 'All' || p.group === group) &&
         (cat === 'All' || (p.category || p.name) === cat) &&
-        p.name.toLowerCase().includes(search.toLowerCase()) &&
+        [p.name, p.category, p.brand, p.tags].some((value) =>
+          String(value || '')
+            .toLowerCase()
+            .includes(search.toLowerCase()),
+        ) &&
         (!maxPrice || p.price <= Number(maxPrice)),
     )
     .sort((a, b) =>
@@ -507,6 +512,18 @@ export default function Storefront({
           )}
           <h2>{selected.name}</h2>
           <p>৳{selected.price}</p>
+          {productVideoUrl(selected.video) && (
+            <p>
+              <a
+                className="product-video"
+                href={productVideoUrl(selected.video)}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Watch product video on YouTube
+              </a>
+            </p>
+          )}
           {selected.description && (
             <p className="product-description">{selected.description}</p>
           )}

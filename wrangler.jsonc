@@ -49,5 +49,11 @@
         "period": 60
       }
     }
-  ]
+  ],
+  "secrets": {
+    "required": [
+      "ADMIN_ACCESS_KEY",
+      "OWNER_EMAIL"
+    ]
+  }
 }

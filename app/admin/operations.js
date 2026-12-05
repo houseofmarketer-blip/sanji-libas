@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   measurements,
   productSizes,
@@ -360,6 +360,7 @@ export default function Operations({
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const mutating = useRef(false);
   const [selected, setSelected] = useState(null);
   const [purchaseProduct, setPurchaseProduct] = useState('');
   const [history, setHistory] = useState(null);
@@ -382,7 +383,8 @@ export default function Operations({
   }, [endpoint, request]);
 
   async function mutate(body) {
-    if (busy) return false;
+    if (mutating.current) return false;
+    mutating.current = true;
     setBusy(true);
     setError('');
     setMessage('');
@@ -412,6 +414,7 @@ export default function Operations({
       setError(err.message);
       return false;
     } finally {
+      mutating.current = false;
       setBusy(false);
     }
   }
@@ -679,7 +682,14 @@ export default function Operations({
                 </select>
               ) : Array.isArray(type) ? (
                 <select name={name} defaultValue={selected?.[name] ?? type[0]}>
-                  {type.map((option) => (
+                  {[
+                    ...new Set([
+                      ...(selected?.[name] != null
+                        ? [String(selected[name])]
+                        : []),
+                      ...type,
+                    ]),
+                  ].map((option) => (
                     <option key={option} value={option}>
                       {name === 'key' ? storeFields[option] : option}
                     </option>
@@ -702,7 +712,7 @@ export default function Operations({
                       'usage_limit',
                       'notes',
                       'phone',
-                      'email',
+                      ...(config.path === 'organization' ? [] : ['email']),
                       'account',
                     ].includes(name)
                   }
@@ -804,6 +814,9 @@ export default function Operations({
             ))}
           </ul>
         </section>
+      )}
+      {data?.rows.length > 0 && !visible.length && (
+        <p role="status">No records match this search.</p>
       )}
       {data?.rows.length ? (
         <div className="module-table">

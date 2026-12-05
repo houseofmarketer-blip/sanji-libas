@@ -1,0 +1,43 @@
+name: Build and recovery rehearsal
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y age
+      - run: scripts/d1-recovery-drill.sh
+      - run: npx --no-install opennextjs-cloudflare build
+      - name: Local Worker integration and health tests
+        env:
+          TEST_BASE_URL: http://localhost:8787
+          TEST_OWNER_EMAIL: ci-owner@example.test
+        run: |
+          TEST_ADMIN_KEY="$(openssl rand -hex 32)"
+          export TEST_ADMIN_KEY
+          umask 077
+          printf 'OWNER_EMAIL=%s\nADMIN_ACCESS_KEY=%s\n' "$TEST_OWNER_EMAIL" "$TEST_ADMIN_KEY" > .dev.vars
+          npx --no-install wrangler d1 migrations apply DB --local
+          npx --no-install wrangler dev --local --ip 127.0.0.1 --port 8787 > "$RUNNER_TEMP/local-worker.log" 2>&1 &
+          worker=$!
+          trap 'kill "$worker" 2>/dev/null || true; rm -f .dev.vars' EXIT
+          for attempt in $(seq 1 30); do
+            if curl --silent --fail --max-time 2 "$TEST_BASE_URL/api/health" >/dev/null; then break; fi
+            sleep 1
+          done
+          scripts/check-health.sh "$TEST_BASE_URL"
+          npm test

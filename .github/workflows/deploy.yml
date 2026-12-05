@@ -1,0 +1,86 @@
+name: Approved production deployment
+on:
+  workflow_dispatch:
+    inputs:
+      confirmation:
+        description: Type www.sanjilibas.com after owner approval and staging verification
+        required: true
+        type: string
+      approved_sha:
+        description: Full 40-character SHA from the owner's approval record
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: sanji-libas-production
+  cancel-in-progress: false
+jobs:
+  deploy:
+    if: github.ref_name == github.event.repository.default_branch && github.event.repository.private
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Verify approval inputs
+        env:
+          CONFIRMATION: ${{ inputs.confirmation }}
+          APPROVED_SHA: ${{ inputs.approved_sha }}
+        run: |
+          test "$CONFIRMATION" = www.sanjilibas.com
+          test "$APPROVED_SHA" = "$GITHUB_SHA"
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: sudo apt-get update -qq && sudo apt-get install -y age
+      - name: Build and review the target
+        env:
+          CF_WORKER_NAME: ${{ vars.CF_WORKER_NAME }}
+          CF_D1_DATABASE_ID: ${{ vars.CF_D1_DATABASE_ID }}
+        run: |
+          node scripts/production-config.mjs
+          npx --no-install opennextjs-cloudflare build --config .wrangler-production.json
+          npx --no-install wrangler deploy --config .wrangler-production.json --dry-run
+      - name: Save encrypted database export
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_BACKUP_TOKEN }}
+          D1_BACKUP_RECIPIENT: ${{ vars.D1_BACKUP_RECIPIENT }}
+        run: |
+          test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN"
+          mkdir -m 700 "$RUNNER_TEMP/pre-release"
+          scripts/d1-backup.sh --remote .wrangler-production.json DB "$RUNNER_TEMP/pre-release/sanji-libas.sql.gz.age"
+          cd "$RUNNER_TEMP/pre-release"
+          sha256sum sanji-libas.sql.gz.age > SHA256SUMS
+      - name: Record Worker history and D1 bookmark
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+        run: |
+          test -n "$CLOUDFLARE_ACCOUNT_ID" && test -n "$CLOUDFLARE_API_TOKEN"
+          npx --no-install wrangler deployments list --config .wrangler-production.json --json > "$RUNNER_TEMP/pre-release/worker-deployments.json"
+          npx --no-install wrangler d1 time-travel info DB --config .wrangler-production.json --json > "$RUNNER_TEMP/pre-release/d1-bookmark.json"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pre-release-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/pre-release/
+          if-no-files-found: error
+          retention-days: ${{ fromJSON(vars.D1_BACKUP_RETENTION_DAYS || '30') }}
+      - name: Apply migrations and verify database integrity
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+        run: |
+          npx --no-install wrangler d1 migrations list DB --config .wrangler-production.json --remote
+          npx --no-install wrangler d1 migrations apply DB --config .wrangler-production.json --remote
+          scripts/d1-check.sh --remote .wrangler-production.json
+      - name: Deploy the reviewed Worker
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_DEPLOY_TOKEN }}
+        run: npx --no-install wrangler deploy --config .wrangler-production.json
+      - run: scripts/check-health.sh https://www.sanjilibas.com

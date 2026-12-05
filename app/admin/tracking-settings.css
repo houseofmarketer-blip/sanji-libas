@@ -1,0 +1,100 @@
+.sl-tracking {
+  max-width: 1050px;
+}
+.sl-tracking-note {
+  background: #fff4ec;
+  border-left: 3px solid #ea560e;
+  padding: 14px 18px;
+  border-radius: 8px;
+  margin: 0 0 20px;
+}
+.sl-tracking-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+.sl-tracking .sl-form-card {
+  margin: 0;
+  padding: 20px 22px;
+  min-width: 0;
+  border: 1px solid #e9e4e0;
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 3px 10px #37180008;
+}
+.sl-tracking h3 {
+  margin: 0 0 8px;
+  font-size: 1.12rem;
+  font-weight: 700;
+}
+.sl-tracking-platform p {
+  margin: 0 0 10px;
+  color: #57514d;
+}
+.sl-tracking-primary form label:not(.sl-tracking-switch) {
+  display: grid;
+  gap: 6px;
+}
+.sl-tracking-primary input:not([type='checkbox']) {
+  width: 100%;
+  border-radius: 8px;
+}
+.sl-tracking-primary {
+  grid-column: 1 / -1;
+}
+.sl-tracking-primary form {
+  display: grid;
+  gap: 14px;
+  max-width: 460px;
+}
+.sl-tracking-primary form button {
+  justify-self: start;
+  padding: 10px 16px;
+  color: white;
+  background: #b63f08;
+  border: 1px solid #b63f08;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.sl-tracking-primary form button:disabled {
+  opacity: 0.65;
+}
+.sl-tracking .sl-tracking-switch {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  gap: 10px;
+}
+.sl-tracking-switch input {
+  appearance: none;
+  width: 42px;
+  height: 24px;
+  flex: 0 0 42px;
+  border-radius: 30px;
+  background: #dedbd8;
+  padding: 2px;
+  cursor: pointer;
+}
+.sl-tracking-switch input:checked {
+  background: #b63f08;
+}
+.sl-tracking-switch input::before {
+  content: '';
+  display: block;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: white;
+}
+.sl-tracking-switch input:checked::before {
+  transform: translateX(17px);
+}
+.sl-tracking-platform small {
+  color: #913507;
+  font-weight: 600;
+}
+@media (max-width: 690px) {
+  .sl-tracking-grid {
+    grid-template-columns: 1fr;
+  }
+}

@@ -164,7 +164,7 @@ export default async function Page({ params }) {
             </span>
             <h1>{p.name}</h1>
             <Price product={p} />
-            <ProductPurchase product={p} settings={settings} />
+            <ProductPurchase product={p} />
             {p.stock > 0 && (
               <p className="fashion-pdp-category">
                 Cash on delivery across Bangladesh

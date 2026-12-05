@@ -59,9 +59,8 @@ export default function TrackingSettings({ request }) {
   }
 
   return (
-    <section className="sl-tracking" aria-labelledby="sl-tracking-title">
+    <section className="sl-tracking" aria-label="Storefront tracking settings">
       <header>
-        <h2 id="sl-tracking-title">Marketing &amp; Tracking</h2>
         <p>
           Manage storefront tracking from one Google Tag Manager container.
           Customers must allow analytics and marketing cookies before tags load.

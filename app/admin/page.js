@@ -1,5 +1,6 @@
 'use client';
 import { useState, useCallback, useEffect, useRef } from 'react';
+import TrackingSettings from './tracking-settings';
 import Operations, { modules } from './operations';
 import { dateInDhaka } from '../../lib/dates';
 import Dashboard from './dashboard';
@@ -68,7 +69,14 @@ const navigation = [
   [
     'Business & Growth',
     'Customers & Growth',
-    ['Customers', 'Customer Groups', 'Reviews', 'Coupons', 'Marketing'],
+    [
+      'Customers',
+      'Customer Groups',
+      'Reviews',
+      'Coupons',
+      'Marketing',
+      'Marketing & Tracking',
+    ],
   ],
   [
     'Administration',
@@ -1599,6 +1607,9 @@ export default function Admin() {
                     </button>
                   )}
                 </div>
+              ) : tab === 'Marketing & Tracking' &&
+                identity?.role === 'owner' ? (
+                <TrackingSettings request={adminRequest} />
               ) : canSee(tab) && modules[tab] ? (
                 <>
                   <Operations

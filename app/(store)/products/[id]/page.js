@@ -1,25 +1,24 @@
 import { cache } from 'react';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import SiteHeader from '../../site-header';
-import StoreFooter from '../../store-footer';
-import ProductPurchase from '../../product-purchase';
-import RelatedCarousel from '../../related-carousel';
-import { Price, ProductMedia } from '../../product-card';
-import { groups } from '../../../lib/collections';
-import { publicStore } from '../../../lib/store-settings';
-import MeasurementConsent from '../../measurement-consent';
+import SiteHeader from '../../../site-header';
+import StoreFooter from '../../../store-footer';
+import ProductPurchase from '../../../product-purchase';
+import RelatedCarousel from '../../../related-carousel';
+import { Price, ProductMedia } from '../../../product-card';
+import { groups } from '../../../../lib/collections';
+import { publicStore } from '../../../../lib/store-settings';
 import { notFound, permanentRedirect } from 'next/navigation';
-import ProductReviews from '../../product-reviews';
-import ProductGallery from '../../product-gallery';
-import RecentProducts from '../../recent-products';
-import { catalogProduct, relatedProducts } from '../../../lib/products';
+import ProductReviews from '../../../product-reviews';
+import ProductGallery from '../../../product-gallery';
+import RecentProducts from '../../../recent-products';
+import { catalogProduct, relatedProducts } from '../../../../lib/products';
 import {
   productSizes,
   productPath,
   productColors,
   productVideoUrl,
   variantStock,
-} from '../../../lib/catalog';
+} from '../../../../lib/catalog';
 
 export const dynamic = 'force-dynamic';
 const load = cache(catalogProduct);
@@ -217,7 +216,6 @@ export default async function Page({ params }) {
         <RecentProducts product={p} />
       </main>
       <StoreFooter settings={settings}>
-        <MeasurementConsent settings={settings} />
       </StoreFooter>
     </div>
   );

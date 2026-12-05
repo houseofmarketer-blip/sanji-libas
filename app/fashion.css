@@ -1099,3 +1099,13 @@
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.store-measurement-controls {
+  padding: 14px 20px;
+  text-align: center;
+  background: #fff7ef;
+}
+
+.store-measurement-controls button {
+  text-decoration: underline;
+}

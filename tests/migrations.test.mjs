@@ -24,6 +24,7 @@ test('operations migration preserves legacy catalog details, stock and orders', 
     db.exec(migration('0007_variant_returns.sql'));
     db.exec(migration('0008_rollback_order_lines.sql'));
     db.exec(migration('0009_campaign_images.sql'));
+    db.exec(migration('0010_order_tracking_snapshot.sql'));
     db.exec(`INSERT INTO orders(id,customer_name,phone,address,total)
       VALUES('1700000000000124','Rollback order','01700000000','Address in Dhaka',1500);
       INSERT INTO order_items(order_id,product_id,size,quantity,unit_price)

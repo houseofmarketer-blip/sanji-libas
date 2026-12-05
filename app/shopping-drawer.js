@@ -2,6 +2,12 @@
 import { useEffect, useRef } from 'react';
 import ShopIcon from './shop-icon';
 import { money } from './product-card';
+import {
+  commerceEvent,
+  commerceItem,
+  itemsValue,
+  measurementChange,
+} from '../lib/conversions';
 import { variantStock } from '../lib/catalog';
 
 export function addBagLine(cart, product, size, color, measurements) {
@@ -23,6 +29,11 @@ export function addBagLine(cart, product, size, color, measurements) {
       id: product.id,
       name: product.name,
       price: product.price,
+      regular_price: product.regular_price,
+      category: product.category,
+      group: product.group,
+      brand: product.brand,
+      variant_id: commerceItem(product, { size, color }).variant_id,
       image: product.image,
       stock,
       variantTracked: !!product.variant_tracked,
@@ -103,32 +114,51 @@ export function Drawer({ label, title, close, children }) {
 }
 
 export function BagContents({ cart, update, close }) {
+  const viewed = useRef(false);
+  useEffect(() => {
+    const report = () => {
+      const items = cart.map((line) => commerceItem(line));
+      if (
+        items.length &&
+        !viewed.current &&
+        commerceEvent('view_cart', { value: itemsValue(items), items })
+      )
+        viewed.current = true;
+    };
+    report();
+    window.addEventListener(measurementChange, report);
+    return () => window.removeEventListener(measurementChange, report);
+  }, [cart]);
   function change(index, offset) {
-    update((old) =>
-      old.map((line, i) => {
-        if (i !== index) return line;
-        const remaining = old
-          .filter(
-            (other, j) =>
-              j !== index &&
-              other.id === line.id &&
-              (!line.variantTracked ||
-                (other.color === line.color && other.size === line.size)),
-          )
-          .reduce((sum, row) => sum + (row.quantity || 1), 0);
-        return {
-          ...line,
-          quantity: Math.max(
+    const line = cart[index];
+    const current = line.quantity || 1;
+    const remaining = cart
+      .filter(
+        (other, j) =>
+          j !== index &&
+          other.id === line.id &&
+          (!line.variantTracked ||
+            (other.color === line.color && other.size === line.size)),
+      )
+      .reduce((sum, row) => sum + (row.quantity || 1), 0);
+    const quantity =
+      offset == null
+        ? 0
+        : Math.max(
             1,
-            Math.min(
-              20,
-              (line.stock || 20) - remaining,
-              (line.quantity || 1) + offset,
-            ),
-          ),
-        };
-      }),
+            Math.min(20, (line.stock || 20) - remaining, current + offset),
+          );
+    if (quantity === current) return;
+    update((old) =>
+      quantity
+        ? old.map((row, i) => (i === index ? { ...row, quantity } : row))
+        : old.filter((_, i) => i !== index),
     );
+    const item = commerceItem(line, { quantity: Math.abs(quantity - current) });
+    commerceEvent(quantity > current ? 'add_to_cart' : 'remove_from_cart', {
+      value: itemsValue([item]),
+      items: [item],
+    });
   }
   const sum = cart.reduce(
     (total, line) => total + line.price * (line.quantity || 1),
@@ -169,10 +199,7 @@ export function BagContents({ cart, update, close }) {
             </div>
             <div className="fashion-bag-line-price">
               <strong>{money(line.price * (line.quantity || 1))}</strong>
-              <button
-                type="button"
-                onClick={() => update((old) => old.filter((_, j) => i !== j))}
-              >
+              <button type="button" onClick={() => change(i)}>
                 Remove
               </button>
             </div>

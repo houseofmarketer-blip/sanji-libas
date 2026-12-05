@@ -1,3 +1,7 @@
+'use client';
+
+import { commerceEvent, commerceItem } from '../lib/conversions';
+import Link from 'next/link';
 import { productPath } from '../lib/catalog';
 import ShopIcon from './shop-icon';
 
@@ -35,13 +39,32 @@ export function ProductMedia({ product, priority = false }) {
   );
 }
 
-export function ProductCard({ product, onWish, saved, onQuick }) {
+export function ProductCard({
+  product,
+  onWish,
+  saved,
+  onQuick,
+  listName,
+  index,
+}) {
+  function select() {
+    commerceEvent('select_item', {
+      item_list_name: listName,
+      items: [commerceItem(product, { index })],
+    });
+  }
   return (
     <article className="fashion-card">
       <div className="fashion-card-media">
-        <a href={productPath(product)} tabIndex={-1} aria-hidden="true">
+        <Link
+          prefetch={false}
+          href={productPath(product)}
+          onClick={select}
+          tabIndex={-1}
+          aria-hidden="true"
+        >
           <ProductMedia product={product} />
-        </a>
+        </Link>
         {product.regular_price > product.price && (
           <span className="fashion-sale">Sale</span>
         )}
@@ -59,11 +82,20 @@ export function ProductCard({ product, onWish, saved, onQuick }) {
       </div>
       <div className="fashion-card-details">
         <h3>
-          <a href={productPath(product)}>{product.name}</a>
+          <Link prefetch={false} href={productPath(product)} onClick={select}>
+            {product.name}
+          </Link>
         </h3>
         <Price product={product} />
         {onQuick && (
-          <button type="button" className="fashion-quick" onClick={onQuick}>
+          <button
+            type="button"
+            className="fashion-quick"
+            onClick={() => {
+              select();
+              onQuick();
+            }}
+          >
             Choose size <ShopIcon name="right" />
           </button>
         )}

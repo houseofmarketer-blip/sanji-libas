@@ -1,6 +1,6 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { deliveryRates } from '../../lib/delivery';
-import { publicStore } from '../../lib/store-settings';
+import { deliveryRates } from '../../../lib/delivery';
+import { publicStore } from '../../../lib/store-settings';
 import Checkout from './checkout';
 import './checkout.css';
 

@@ -1,6 +1,7 @@
 'use client';
 import { useEffect, useRef, useState } from 'react';
 import ShopIcon from './shop-icon';
+import { ListImpression } from './tracking-events';
 import { ProductCard } from './product-card';
 
 export default function RelatedCarousel({ products, brand }) {
@@ -19,7 +20,7 @@ export default function RelatedCarousel({ products, brand }) {
   }, [products.length]);
   function move(direction) {
     const node = track.current;
-    const card = node?.firstElementChild;
+    const card = node?.querySelector('.fashion-card');
     if (!card) return;
     const step = card.getBoundingClientRect().width + 16;
     const max = node.scrollWidth - node.clientWidth;
@@ -114,8 +115,14 @@ export default function RelatedCarousel({ products, brand }) {
         ref={track}
         onTouchStart={() => setStopped(true)}
       >
-        {products.map((product) => (
-          <ProductCard product={product} key={product.id} />
+        <ListImpression products={products} name="Related products" />
+        {products.map((product, index) => (
+          <ProductCard
+            product={product}
+            key={product.id}
+            listName="Related products"
+            index={index}
+          />
         ))}
       </div>
     </section>

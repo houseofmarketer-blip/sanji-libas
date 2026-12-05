@@ -129,3 +129,9 @@ A D1 point-in-time restore replaces current data. Use it only with explicit inci
 ```sh
 npx wrangler d1 time-travel restore DB --config "$PROD_CONFIG" --bookmark "$APPROVED_D1_BOOKMARK"
 ```
+
+## Marketing tracking launch checks
+
+- [ ] Apply migration 0010 before deploying the Worker. It adds a nullable order analytics snapshot and preserves historical orders.
+- [ ] Rehearse the [tracking setup](marketing-tracking.md) with the owner, including Tag Assistant, consent, the admin exclusion, and purchase deduplication.
+- [ ] Keep Meta CAPI disabled until the merchant provides Worker secrets and verifies browser/server deduplication.

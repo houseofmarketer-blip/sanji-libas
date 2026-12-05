@@ -116,7 +116,7 @@ const resources = {
   setup: {
     roles: [],
     owner: true,
-    sql: 'SELECT * FROM store_settings ORDER BY key',
+    sql: "SELECT * FROM store_settings WHERE key NOT IN ('gtm_id','gtm_enabled','ga4_id','facebook_pixel') ORDER BY key",
   },
   organization: {
     roles: [],

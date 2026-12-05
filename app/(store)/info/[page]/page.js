@@ -1,8 +1,8 @@
 import { getCloudflareContext } from '@opennextjs/cloudflare';
 import { notFound } from 'next/navigation';
 import { cache } from 'react';
-import StoreFooter from '../../store-footer';
-import { infoPages, publicStore } from '../../../lib/store-settings';
+import StoreFooter from '../../../store-footer';
+import { infoPages, publicStore } from '../../../../lib/store-settings';
 
 export const dynamic = 'force-dynamic';
 const read = cache(async (name) => {

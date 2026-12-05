@@ -6,7 +6,8 @@ import {
   productSizes,
   variantStock,
 } from '../lib/catalog';
-import { commerceEvent } from '../lib/conversions';
+import { useViewItem } from './tracking-events';
+import { commerceEvent, commerceItem } from '../lib/conversions';
 import {
   addBagLine,
   BagContents,
@@ -16,7 +17,8 @@ import {
 } from './shopping-drawer';
 import ShopIcon from './shop-icon';
 
-export default function ProductPurchase({ product, settings }) {
+export default function ProductPurchase({ product }) {
+  useViewItem(product);
   const sizes = productSizes(product);
   const colors = productColors(product);
   const available = sizes
@@ -47,11 +49,9 @@ export default function ProductPurchase({ product, settings }) {
         ]),
       );
       update((lines) => addBagLine(lines, product, size, color, custom));
-      commerceEvent(settings, 'add_to_cart', {
+      commerceEvent('add_to_cart', {
         value: product.price,
-        items: [
-          { item_id: String(product.id), price: product.price, quantity: 1 },
-        ],
+        items: [commerceItem(product, { size, color })],
       });
       setOpen(true);
     } catch (err) {

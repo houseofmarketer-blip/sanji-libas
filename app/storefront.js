@@ -11,8 +11,8 @@ import {
 import ProductGallery from './product-gallery';
 import RecentProducts from './recent-products';
 import StoreFooter from './store-footer';
-import { commerceEvent } from '../lib/conversions';
-import MeasurementConsent from './measurement-consent';
+import { ListImpression, useViewItem } from './tracking-events';
+import { commerceEvent, commerceItem } from '../lib/conversions';
 import { groups } from '../lib/collections';
 import SiteHeader from './site-header';
 import StoreHero from './store-hero';
@@ -151,6 +151,29 @@ export default function Storefront({
             ? b.id - a.id
             : 0,
     );
+  const listName =
+    cat !== 'All' ? cat : group !== 'All' ? group : 'Discover your favorites';
+  useViewItem(loadingProduct ? null : selected);
+  useEffect(() => {
+    const term = search.trim().slice(0, 80);
+    if (!term) return;
+    const timer = setTimeout(() => {
+      // Only report terms that appear in public catalog metadata.
+      const publicTerm =
+        !/[@\d]{5,}|@/.test(term) &&
+        products.some((row) =>
+          [row.name, row.category, row.brand, row.tags].some((value) =>
+            String(value || '')
+              .toLowerCase()
+              .includes(term.toLowerCase()),
+          ),
+        );
+      commerceEvent('search', {
+        search_term: publicTerm ? term : '(no catalog match)',
+      });
+    }, 500);
+    return () => clearTimeout(timer);
+  }, [search, products]);
   const add = (p) => {
     try {
       B(addBagLine(cart, p, size, color, custom));
@@ -158,9 +181,9 @@ export default function Storefront({
       N(error.message);
       return;
     }
-    commerceEvent(store.settings, 'add_to_cart', {
+    commerceEvent('add_to_cart', {
       value: p.price,
-      items: [{ item_id: String(p.id), price: p.price, quantity: 1 }],
+      items: [commerceItem(p, { size, color })],
     });
     D(null);
     P('bag');
@@ -249,10 +272,13 @@ export default function Storefront({
             <section key={title} className="section featured-shelf">
               <h2>{title}</h2>
               <div className="products">
-                {list.map((p) => (
+                <ListImpression products={list} name={title} />
+                {list.map((p, index) => (
                   <ProductCard
                     key={p.id}
                     product={p}
+                    listName={title}
+                    index={index}
                     saved={saved.includes(p.id)}
                     onWish={() => wish(p)}
                     onQuick={() => selectProduct(p)}
@@ -325,10 +351,13 @@ export default function Storefront({
                 : 'No products match these filters.'}
           </p>
           <div className="products">
-            {shown.map((p) => (
+            <ListImpression products={shown} name={listName} />
+            {shown.map((p, index) => (
               <ProductCard
                 key={p.id}
                 product={p}
+                listName={listName}
+                index={index}
                 saved={saved.includes(p.id)}
                 onWish={() => wish(p)}
                 onQuick={() => selectProduct(p)}
@@ -470,9 +499,7 @@ export default function Storefront({
         </Drawer>
       )}
       <RecentProducts />
-      <StoreFooter settings={store.settings}>
-        <MeasurementConsent settings={store.settings} />
-      </StoreFooter>
+      <StoreFooter settings={store.settings}></StoreFooter>
     </div>
   );
 }

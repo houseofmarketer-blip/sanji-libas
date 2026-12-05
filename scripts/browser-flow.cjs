@@ -15,6 +15,16 @@ const authorization =
   'Basic ' + Buffer.from(owner + ':' + key).toString('base64');
 
 (async () => {
+  const configPath = base + '/api/admin/tracking';
+  const headers = {
+    Authorization: authorization,
+    'Content-Type': 'application/json',
+  };
+  const originalTracking = await fetch(configPath, { headers }).then((res) =>
+    res.json(),
+  );
+  const events = async (page) =>
+    page.evaluate(() => (window.dataLayer || []).filter((row) => row.event));
   const browser = await chromium.launch({
     headless: true,
     ...(process.env.CHROMIUM_PATH
@@ -26,6 +36,11 @@ const authorization =
       viewport: { width: 1366, height: 940 },
     });
     const failures = [];
+    let googleRequests = 0;
+    await page.route('https://www.googletagmanager.com/**', (route) => {
+      googleRequests++;
+      return route.fulfill({ contentType: 'application/javascript', body: '' });
+    });
     page.on('pageerror', (error) => failures.push(error.message));
     await page.goto(base + '/admin');
     await page.getByLabel('Email address').fill(owner);
@@ -112,8 +127,63 @@ const authorization =
       .click();
     await page.getByRole('button', { name: 'Adjust variant stock' }).waitFor();
 
+    const growth = page
+      .locator('.navgroup')
+      .filter({ hasText: 'Customers & Growth' });
+    if ((await growth.getAttribute('aria-expanded')) === 'false')
+      await growth.click();
+    await page
+      .getByRole('button', { name: 'Marketing & Tracking', exact: true })
+      .click();
+    await page.getByLabel('GTM Container ID').fill('GTM-TEST1234');
+    await page
+      .getByRole('switch', { name: 'Enable storefront tracking' })
+      .check();
+    await page.getByRole('button', { name: 'Save tracking settings' }).click();
+    await page.getByText('Tracking settings saved.').waitFor();
+    assert.deepEqual(
+      await fetch(configPath, { headers }).then((res) => res.json()),
+      {
+        id: 'GTM-TEST1234',
+        enabled: true,
+      },
+    );
+    const denied = await fetch(base).then((res) => res.text());
+    const consentHeaders = { Cookie: 'sl-measurement=allow' };
+    const allowed = await fetch(base, { headers: consentHeaders }).then((res) =>
+      res.text(),
+    );
+    const admin = await fetch(base + '/admin', {
+      headers: consentHeaders,
+    }).then((res) => res.text());
+    const frame = 'https://www.googletagmanager.com/ns.html?id=GTM-TEST1234';
+    assert.ok(allowed.includes(frame));
+    assert.ok(!denied.includes(frame));
+    assert.ok(!admin.includes(frame));
     await page.goto(base);
     await page.getByRole('heading', { name: 'New arrivals' }).waitFor();
+    assert.equal(googleRequests, 0);
+    assert.deepEqual(await events(page), []);
+    await page
+      .getByRole('button', { name: 'Allow analytics and marketing cookies' })
+      .click();
+    await page.waitForFunction(() =>
+      window.dataLayer?.some((row) => row.event === 'page_view'),
+    );
+    const catalogSearch = page.getByRole('textbox', {
+      name: 'Search products',
+    });
+    await catalogSearch.fill(product);
+    await page.waitForFunction(() =>
+      window.dataLayer?.some((row) => row.event === 'search'),
+    );
+    const productLink = page
+      .locator('#shop')
+      .getByRole('link', { name: product });
+    await productLink.scrollIntoViewIfNeeded();
+    await page.waitForFunction(() =>
+      window.dataLayer?.some((row) => row.event === 'view_item_list'),
+    );
     const menu = page.getByRole('navigation', { name: 'Collections' });
     await menu.getByRole('button', { name: 'Women', exact: true }).click();
     await menu
@@ -129,7 +199,22 @@ const authorization =
     await page.getByRole('button', { name: 'Shop menu', exact: true }).click();
     await page.setViewportSize({ width: 1366, height: 940 });
     await page.getByRole('link', { name: product }).first().click();
-    await page.getByRole('heading', { name: product, exact: true }).waitFor();
+    await page
+      .getByRole('heading', { name: product, exact: true, level: 1 })
+      .waitFor();
+    await page.waitForFunction(() =>
+      window.dataLayer?.some((row) => row.event === 'view_item'),
+    );
+    const shopEvents = await events(page);
+    assert.ok(shopEvents.some((event) => event.event === 'select_item'));
+    assert.equal(
+      shopEvents.filter((event) => event.event === 'page_view').length,
+      2,
+    );
+    assert.equal(
+      shopEvents.filter((event) => event.event === 'gtm.js').length,
+      1,
+    );
     const video = page.getByRole('link', {
       name: 'Watch product video on YouTube',
     });
@@ -151,6 +236,20 @@ const authorization =
     );
     await details.getByLabel('Color').selectOption('Rust');
     await details.getByRole('button', { name: 'Add to bag' }).click();
+    await page.waitForFunction(() =>
+      window.dataLayer?.some((row) => row.event === 'view_cart'),
+    );
+    await page.getByRole('button', { name: 'Remove', exact: true }).click();
+    assert.ok(
+      (await events(page)).some((event) => event.event === 'remove_from_cart'),
+    );
+    await page.getByRole('button', { name: 'Continue shopping' }).click();
+    await details.getByRole('button', { name: 'Add to bag' }).click();
+    const add = (await events(page)).find(
+      (event) => event.event === 'add_to_cart',
+    );
+    assert.ok(add.ecommerce.items[0].variant_id);
+    assert.equal(add.ecommerce.items[0].discount, 100);
     await page.getByRole('link', { name: 'Checkout', exact: true }).click();
     await page
       .getByRole('heading', { name: 'Checkout', exact: true })
@@ -221,11 +320,49 @@ const authorization =
     await page
       .getByRole('button', { name: 'Retry order confirmation' })
       .waitFor();
+    const checkoutEvents = await events(page);
+    for (const name of [
+      'begin_checkout',
+      'add_shipping_info',
+      'add_payment_info',
+    ]) {
+      assert.ok(
+        checkoutEvents.some((event) => event.event === name),
+        name,
+      );
+    }
+    assert.ok(!checkoutEvents.some((event) => event.event === 'purchase'));
     await page.reload();
     await page
       .getByRole('button', { name: 'Retry order confirmation' })
       .click();
     await page.getByRole('heading', { name: 'Order confirmed' }).waitFor();
+    const purchase = (await events(page)).filter(
+      (event) => event.event === 'purchase',
+    );
+    assert.equal(purchase.length, 1);
+    assert.equal(purchase[0].ecommerce.value, 1260);
+    assert.equal(purchase[0].ecommerce.currency, 'BDT');
+    assert.equal(purchase[0].ecommerce.coupon, code);
+    assert.equal(purchase[0].ecommerce.items[0].quantity, 1);
+    assert.equal(
+      purchase[0].ecommerce.items[0].variant_id,
+      add.ecommerce.items[0].variant_id,
+    );
+    assert.equal(
+      purchase[0].event_id,
+      'purchase:' + purchase[0].ecommerce.transaction_id,
+    );
+    assert.equal(
+      purchase[0].order_value,
+      purchase[0].ecommerce.value + purchase[0].ecommerce.shipping,
+    );
+    assert.ok(!JSON.stringify(purchase).includes('01700000000'));
+    await page.reload();
+    await page.getByRole('heading', { name: 'Order confirmed' }).waitFor();
+    assert.ok(
+      !(await events(page)).some((event) => event.event === 'purchase'),
+    );
     const track = page.getByRole('link', { name: 'Track your order' });
     const orderId = (await track.getAttribute('href')).split('=')[1];
     await track.click();
@@ -242,6 +379,7 @@ const authorization =
     assert.equal(adminOrder.order.total, 1260 + adminOrder.order.shipping);
     await page.goto(base + '/admin');
     await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
+    assert.deepEqual(await events(page), []);
     await page.getByLabel('Search products, orders or customers').fill(orderId);
     await page.getByRole('button', { name: 'Search', exact: true }).click();
     await page
@@ -395,12 +533,47 @@ const authorization =
       ),
       'Mobile dashboard has no horizontal overflow',
     );
+    const mobileGrowth = page
+      .locator('.navgroup')
+      .filter({ hasText: 'Customers & Growth' });
+    if (await mobileGrowth.isVisible()) {
+      if ((await mobileGrowth.getAttribute('aria-expanded')) === 'false')
+        await mobileGrowth.click();
+      await page
+        .getByRole('button', { name: 'Marketing & Tracking', exact: true })
+        .click();
+      await page.getByLabel('GTM Container ID').waitFor();
+      assert.ok(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      );
+    }
+    await page.goto(base + '/track');
+    await page.waitForFunction(() =>
+      window.dataLayer?.some((event) => event.event === 'page_view'),
+    );
+    await Promise.all([
+      page.waitForNavigation(),
+      page
+        .getByRole('button', {
+          name: 'Disable analytics and marketing cookies',
+        })
+        .click(),
+    ]);
+    assert.deepEqual(await events(page), []);
+    assert.ok(!(await page.content()).includes(frame));
     assert.deepEqual(failures, []);
     console.log(
-      'Chromium passed admin image upload and publishing, gallery zoom, variant allocation, out-of-stock variant selection, both checkout layouts, courier zone, percentage coupon, interrupted submit + reload, D1 confirmation, item return, refund, tracking, mobile dashboard and all 24 admin module destinations.',
+      'Chromium passed admin image upload and publishing, gallery zoom, variant allocation, out-of-stock variant selection, both checkout layouts, courier zone, percentage coupon, interrupted submit + reload, D1 confirmation, item return, refund, tracking, mobile dashboard, all 24 existing admin modules, Marketing & Tracking, consent gating, SPA page views and all 11 ecommerce events.',
     );
   } finally {
     await browser.close();
+    await fetch(configPath, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(originalTracking),
+    });
   }
 })().catch((error) => {
   console.error(error);

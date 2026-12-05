@@ -56,6 +56,20 @@ test(
     });
     const catalogAuth = auth(email, credential.key);
     await call(orderPath, { authorization: catalogAuth, status: 403 });
+    await call('/api/admin/tracking', {
+      authorization: catalogAuth,
+      status: 403,
+    });
+    await call('/api/admin/tracking', {
+      authorization: catalogAuth,
+      body: { id: 'GTM-TEST1234', enabled: true },
+      status: 403,
+    });
+    await call('/api/admin/tracking', {
+      authorization,
+      body: { id: 'GTM-TEST</script>', enabled: true },
+      status: 400,
+    });
     await call(operations + 'finance', {
       authorization: catalogAuth,
       status: 403,
@@ -74,9 +88,18 @@ test(
       image:
         'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQAAAH0CAMAAAD8CC+4AAAAA1BMVEWmeGTXtkq3AAABCUlEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAlwHSsQABI3OGOgAAAABJRU5ErkJggg==',
     });
-    await call('/api/admin/products',{
-      status:400,authorization,body:{name:'Undersized photo',group:'Women',category:'Kurti',price:100,stock:1,active:1,
-        image:'data:image/png;base64,iVBORw0KGgo='}
+    await call('/api/admin/products', {
+      status: 400,
+      authorization,
+      body: {
+        name: 'Undersized photo',
+        group: 'Women',
+        category: 'Kurti',
+        price: 100,
+        stock: 1,
+        active: 1,
+        image: 'data:image/png;base64,iVBORw0KGgo=',
+      },
     });
     const product = (await call('/api/products')).find(
       (row) => row.name === name,

@@ -1,66 +1,91 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { commerceEvent } from '../lib/conversions.js';
+import {
+  commerceEvent,
+  commerceItem,
+  itemsValue,
+  pricedItems,
+  purchaseEventId,
+} from '../lib/conversions.js';
+import { validContainer } from '../lib/tracking-settings.js';
 
-test('conversion tracking respects opt-in, strips personal data and deduplicates purchases', () => {
-  const map = new Map();
-  const oldStorage = Object.getOwnPropertyDescriptor(
-    globalThis,
-    'localStorage',
-  );
-  Object.defineProperty(globalThis, 'localStorage', {
-    configurable: true,
-    value: {
-      getItem: (key) => map.get(key),
-      setItem: (key, value) => map.set(key, value),
-    },
-  });
-  globalThis.window = {};
+test('consent and GTM gate events, and confirmed purchase IDs survive a fresh page', () => {
+  const entries = new Map();
+  globalThis.localStorage = {
+    getItem: (key) => entries.get(key),
+    setItem: (key, value) => entries.set(key, value),
+  };
+  globalThis.document = { cookie: 'sl-measurement=deny' };
+  globalThis.window = { slTrackingEnabled: true };
   try {
-    const settings = {
-      ga4_id: 'G-TEST',
-      gtm_id: 'GTM-TEST',
-      facebook_pixel: '12345',
-    };
-    const purchase = {
-      transaction_id: 'sample-order',
-      value: 250,
-      shipping: 60,
-      phone: 'private',
-      items: [{ item_id: '42', quantity: 1, price: 250, address: 'private' }],
-    };
-    commerceEvent(settings, 'purchase', purchase, 'purchase:sample-order');
+    assert.equal(commerceEvent('view_item'), false);
     assert.equal(window.dataLayer, undefined);
-    map.set('sl-measurement', 'allow');
-    commerceEvent({}, 'purchase', purchase, 'purchase:sample-order');
-    assert.equal(window.dataLayer, undefined);
-    commerceEvent(settings, 'purchase', purchase, 'purchase:sample-order');
-    commerceEvent(settings, 'purchase', purchase, 'purchase:sample-order');
-    assert.deepEqual(window.dataLayer, [
-      { ecommerce: null },
-      {
-        event: 'purchase',
-        ecommerce: {
-          currency: 'BDT',
-          transaction_id: 'sample-order',
-          value: 250,
-          shipping: 60,
-          items: [{ item_id: '42', price: 250, quantity: 1 }],
+    document.cookie = 'sl-measurement=allow';
+    window.slTrackingEnabled = false;
+    assert.equal(commerceEvent('view_item'), false);
+    window.slTrackingEnabled = true;
+    const items = [
+      commerceItem(
+        {
+          id: 2,
+          name: 'Dress',
+          category: 'Matching',
+          price: 725,
+          regular_price: 750,
+          variants: [{ id: 17, size: 'M', color: 'blue' }],
+          phone: 'private',
         },
-      },
-    ]);
-    assert.equal(window.slGaQueue, undefined);
-    assert.equal(window.slMetaQueue.length, 1);
-    assert.equal(window.slMetaQueue[0][2].eventID, 'purchase:sample-order');
-    commerceEvent({ ga4_id: 'G-ONLY' }, 'begin_checkout', {
-      value: 250,
-      items: [],
-    });
-    assert.equal(window.slGaQueue[0][0], 'begin_checkout');
+        { size: 'M', color: 'blue' },
+      ),
+    ];
+    assert.equal(items[0].variant_id, '17');
+    assert.equal(items[0].discount, 25);
+    const id = purchaseEventId('567');
+    assert.equal(
+      commerceEvent(
+        'purchase',
+        { items, transaction_id: '567', shipping: 60, order_value: 785 },
+        id,
+      ),
+      true,
+    );
+    assert.deepEqual(window.dataLayer[0], { ecommerce: null });
+    assert.equal(window.dataLayer[1].event_id, id);
+    assert.equal(window.dataLayer[1].ecommerce.currency, 'BDT');
+    assert.ok(!JSON.stringify(window.dataLayer).includes('private'));
+    globalThis.window = { slTrackingEnabled: true };
+    assert.equal(commerceEvent('purchase', {}, id), false);
   } finally {
-    if (oldStorage)
-      Object.defineProperty(globalThis, 'localStorage', oldStorage);
-    else delete globalThis.localStorage;
     delete globalThis.window;
+    delete globalThis.document;
+    delete globalThis.localStorage;
+  }
+});
+
+test('coupon allocation reconciles exactly to the discounted merchandise total', () => {
+  const items = pricedItems(
+    [
+      { id: 1, name: 'Dress', price: 130, quantity: 3 },
+      { id: 2, name: 'Scarf', price: 100, quantity: 2 },
+    ],
+    19,
+  );
+  assert.equal(itemsValue(items), 571);
+  assert.equal(
+    items.reduce((sum, item) => sum + item.quantity, 0),
+    5,
+  );
+});
+
+test('container IDs cannot encode HTML or URLs', () => {
+  assert.equal(validContainer('GTM-TEST1234'), true);
+  for (const id of [
+    '',
+    'G-TEST1234',
+    'GTM-X&foo=bar',
+    'GTM-TEST</script>',
+    'https://example.com',
+  ]) {
+    assert.equal(validContainer(id), false);
   }
 });

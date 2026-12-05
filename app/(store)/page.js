@@ -1,7 +1,7 @@
-import { catalogProducts } from '../lib/products';
-import Storefront from './storefront';
+import { catalogProducts } from '../../lib/products';
+import Storefront from '../storefront';
 import { getCloudflareContext } from '@opennextjs/cloudflare';
-import { publicStore } from '../lib/store-settings';
+import { publicStore } from '../../lib/store-settings';
 
 export const dynamic = 'force-dynamic';
 export async function generateMetadata() {

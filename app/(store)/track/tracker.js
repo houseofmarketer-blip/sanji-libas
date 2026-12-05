@@ -1,11 +1,13 @@
 'use client';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 
 export default function Tracker({ order }) {
   const [result, setResult] = useState(null);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
+  const [ready, setReady] = useState(false);
+  useEffect(() => setReady(true), []);
   async function submit(event) {
     event.preventDefault();
     setBusy(true);
@@ -30,7 +32,7 @@ export default function Tracker({ order }) {
   const status = (text) => text.replaceAll('_', ' ');
   return (
     <>
-      <form onSubmit={submit}>
+      <form method="post" onSubmit={submit}>
         <label>
           Order number
           <input
@@ -45,7 +47,7 @@ export default function Tracker({ order }) {
           Checkout phone number
           <input name="phone" type="tel" pattern="01[0-9]{9}" required />
         </label>
-        <button className="cta" disabled={busy}>
+        <button className="cta" disabled={!ready || busy}>
           {busy ? 'Checking…' : 'Track order'}
         </button>
       </form>

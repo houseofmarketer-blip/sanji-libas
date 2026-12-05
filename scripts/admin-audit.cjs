@@ -196,11 +196,27 @@ async function fixture() {
         await menu.click();
       await button(name, sidebar).click();
     }
-    const sales = (name) => go('Sales & Fulfillment', name);
-    const products = (name) => go('Products & Stock', name);
-    const finance = (name) => go('Financials', name);
-    const growth = (name) => go('Customers & Growth', name);
-    const org = (name) => go('Store & Team', name);
+    const sales = (name) =>
+      go('Orders', name === 'Orders' ? 'All Orders' : name);
+    const products = (name) =>
+      go(
+        ['Inventory list', 'Purchases', 'Suppliers'].includes(name)
+          ? 'Inventory'
+          : 'Products',
+        name,
+      );
+    const finance = (name) => go('Accounts & Reports', name);
+    const growth = (name) =>
+      go(
+        name === 'Coupons'
+          ? 'Offers & Coupons'
+          : name === 'Marketing'
+            ? 'Marketing & SEO'
+            : 'Customers',
+        name === 'Customers' ? 'All Customers' : name,
+      );
+    const org = (name) =>
+      go(name === 'Store Setup' ? 'Website Customization' : 'Settings', name);
 
     await page.goto(base + '/admin');
     await label('Email address').fill(owner);
@@ -562,6 +578,10 @@ async function fixture() {
     await staffPage
       .getByRole('heading', { name: 'Dashboard', exact: true })
       .waitFor();
+    await staffPage
+      .locator('.navgroup')
+      .filter({ hasText: /^Products/ })
+      .click();
     await button('All Products', staffPage.locator('.sl-side')).waitFor();
     assert.equal(
       await button('Orders', staffPage.locator('.sl-side')).count(),

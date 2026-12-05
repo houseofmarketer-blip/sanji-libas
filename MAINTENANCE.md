@@ -52,12 +52,12 @@ Sign in at `/admin`. Check changes on a fresh storefront tab in desktop and mobi
 
 | Change | Admin steps |
 | --- | --- |
-| Homepage banners | **Store & Team → Store Setup**. Select the desktop banner image URL, mobile image URL, title or copy, set the value and save each setting. Use HTTPS. |
-| Products and photos | **Products & Stock → All Products**. Create a draft, set price and SKU, upload cover/gallery photos at least 500 × 500 pixels, preview, then publish. Use **Inventory** for size/color allocation and stock changes. |
-| Offers and discounts | **Customers & Growth → Marketing**. Set a unique slug, collection, optional HTTPS photo and **Published**, then save. Configure actual checkout discounts and expiration under **Coupons**. |
-| Delivery charges | **Store & Team → Store Setup**. Save the Inside Dhaka and Outside Dhaka fees in BDT. Set the fallback for manual or legacy flows. Requote both zones. |
-| GTM | **Customers & Growth → Marketing & Tracking**, as owner. Enter the container ID, enable it, and save. Verify the published container with consent and Tag Assistant. Manage vendor tags inside GTM. |
-| Staff access | **Store & Team → Organization**, as owner. Issue separate keys, share through the business password manager and revoke when staff leave. |
+| Homepage banners | **Website Customization → Store Setup**. Select the desktop banner image URL, mobile image URL, title or copy, set the value and save each setting. Use HTTPS. |
+| Products and photos | **Products → All Products**. Create a draft, set price and SKU, upload cover/gallery photos at least 500 × 500 pixels, preview, then publish. Use **Inventory** for size/color allocation and stock changes. |
+| Offers and discounts | **Marketing & SEO → Marketing**. Set a unique slug, collection, optional HTTPS photo and **Published**, then save. Configure actual checkout discounts and expiration under **Offers & Coupons → Coupons**. |
+| Delivery charges | **Website Customization → Store Setup**. Save the Inside Dhaka and Outside Dhaka fees in BDT. Set the fallback for manual or legacy flows. Requote both zones. |
+| GTM | **Marketing & SEO → Marketing & Tracking**, as owner. Enter the container ID, enable it, and save. Verify the published container with consent and Tag Assistant. Manage vendor tags inside GTM. |
+| Staff access | **Settings → Organization**, as owner. Issue separate keys, share through the business password manager and revoke when staff leave. |
 
 See the [operations guide](docs/operations.md) for orders, fulfillment, returns, finance and inventory. See the [tracking setup](docs/marketing-tracking.md) for GTM and optional Meta CAPI.
 

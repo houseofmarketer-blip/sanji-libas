@@ -48,6 +48,28 @@ const authorization =
     await page.getByRole('button', { name: 'Sign in' }).click();
     await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
     await page.getByRole('button', { name: 'Manage products' }).click();
+    await page.getByRole('heading', { name: 'All Products' }).waitFor();
+    await page
+      .getByRole('button', { name: '+ Add Product', exact: true })
+      .click();
+    await page.getByLabel('Product name').waitFor();
+    await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.getByRole('heading', { name: 'All Products' }).waitFor();
+    await page
+      .locator('.navgroup')
+      .filter({ hasText: /^Products/ })
+      .click();
+    await page
+      .locator('.sl-side')
+      .getByRole('button', { name: 'Add Product', exact: true })
+      .click();
+    assert.ok(
+      await page.evaluate(
+        () =>
+          devicePixelRatio === 1 &&
+          document.documentElement.scrollWidth <= innerWidth,
+      ),
+    );
     const product = 'Checkout browser ' + Date.now();
     await page.getByLabel('Product name').fill(product);
     const png = await page.evaluate(() => {
@@ -116,6 +138,10 @@ const authorization =
     assert.equal(row.purchase_cost, undefined);
 
     await page
+      .locator('.navgroup')
+      .filter({ hasText: /^Inventory/ })
+      .click();
+    await page
       .getByRole('button', { name: 'Inventory list', exact: true })
       .click();
     await page
@@ -129,7 +155,7 @@ const authorization =
 
     const growth = page
       .locator('.navgroup')
-      .filter({ hasText: 'Customers & Growth' });
+      .filter({ hasText: 'Marketing & SEO' });
     if ((await growth.getAttribute('aria-expanded')) === 'false')
       await growth.click();
     await page
@@ -446,7 +472,7 @@ const authorization =
     await page.getByRole('heading', { name: 'Dashboard' }).waitFor();
     const sections = [
       [
-        'Sales & Fulfillment',
+        'Orders',
         [
           ['Sales', 'sales'],
           ['Manual Orders', 'manual'],
@@ -456,18 +482,23 @@ const authorization =
         ],
       ],
       [
-        'Products & Stock',
+        'Products',
         [
           ['Categories', 'categories'],
           ['Brands', 'brands'],
           ['Variants', 'variants'],
+        ],
+      ],
+      [
+        'Inventory',
+        [
           ['Inventory list', 'inventory'],
           ['Purchases', 'purchases'],
           ['Suppliers', 'suppliers'],
         ],
       ],
       [
-        'Financials',
+        'Accounts & Reports',
         [
           ['Finance', 'finance'],
           ['Money Accounts', 'money'],
@@ -477,19 +508,19 @@ const authorization =
         ],
       ],
       [
-        'Customers & Growth',
+        'Customers',
         [
-          ['Customers', 'customers'],
+          ['All Customers', 'customers'],
           ['Customer Groups', 'groups'],
           ['Reviews', 'reviews'],
-          ['Coupons', 'coupons'],
-          ['Marketing', 'marketing'],
         ],
       ],
+      ['Offers & Coupons', [['Coupons', 'coupons']]],
+      ['Marketing & SEO', [['Marketing', 'marketing']]],
+      ['Website Customization', [['Store Setup', 'setup']]],
       [
-        'Store & Team',
+        'Settings',
         [
-          ['Store Setup', 'setup'],
           ['Organization', 'organization'],
           ['Activity Log', 'activity'],
         ],
@@ -535,7 +566,7 @@ const authorization =
     );
     const mobileGrowth = page
       .locator('.navgroup')
-      .filter({ hasText: 'Customers & Growth' });
+      .filter({ hasText: 'Marketing & SEO' });
     if (await mobileGrowth.isVisible()) {
       if ((await mobileGrowth.getAttribute('aria-expanded')) === 'false')
         await mobileGrowth.click();

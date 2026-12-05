@@ -31,33 +31,22 @@ const catalog = {
 };
 const navigation = [
   [
-    'Operations',
-    'Sales & Fulfillment',
+    'Orders',
     [
-      'Sales',
       'Orders',
+      'Sales',
       'Manual Orders',
       'Returns',
       'Shipments',
       'Point of Sale',
     ],
   ],
+  ['Products', ['Products', 'Add Product', 'Categories', 'Brands', 'Variants']],
+  ['Inventory', ['Inventory', 'Purchases', 'Suppliers']],
+  ['Customers', ['Customers', 'Customer Groups', 'Reviews']],
+  ['Offers & Coupons', ['Coupons']],
   [
-    '',
-    'Products & Stock',
-    [
-      'Products',
-      'Categories',
-      'Brands',
-      'Variants',
-      'Inventory',
-      'Purchases',
-      'Suppliers',
-    ],
-  ],
-  [
-    'Finance & Insights',
-    'Financials',
+    'Accounts & Reports',
     [
       'Finance',
       'Money Accounts',
@@ -66,24 +55,17 @@ const navigation = [
       'Reports',
     ],
   ],
-  [
-    'Business & Growth',
-    'Customers & Growth',
-    [
-      'Customers',
-      'Customer Groups',
-      'Reviews',
-      'Coupons',
-      'Marketing',
-      'Marketing & Tracking',
-    ],
-  ],
-  [
-    'Administration',
-    'Store & Team',
-    ['Store Setup', 'Organization', 'Activity Log'],
-  ],
+  ['Marketing & SEO', ['Marketing', 'Marketing & Tracking']],
+  ['Website Customization', ['Store Setup']],
+  ['Settings', ['Settings', 'Organization', 'Activity Log']],
 ];
+const navLabel = {
+  Products: 'All Products',
+  Inventory: 'Inventory list',
+  Orders: 'All Orders',
+  Customers: 'All Customers',
+  Settings: 'Profile',
+};
 const empty = {
   name: '',
   group: 'Women',
@@ -133,7 +115,7 @@ export default function Admin() {
     [orderError, J] = useState(''),
     [step, Step] = useState(0),
     [busy, Busy] = useState(false),
-    [expanded, Expand] = useState(['Sales & Fulfillment', 'Products & Stock']),
+    [expanded, Expand] = useState([]),
     [collapsed, Collapse] = useState(false),
     [profile, Profile] = useState(false),
     [identity, setIdentity] = useState(null),
@@ -179,9 +161,10 @@ export default function Admin() {
     );
   const canSee = (name) =>
     identity?.role === 'owner' ||
+    (name === 'Settings' && Boolean(identity)) ||
     (name === 'Orders'
       ? identity?.role === 'operations'
-      : name === 'Products'
+      : ['Products', 'Add Product'].includes(name)
         ? identity?.role === 'catalog'
         : modules[name]?.roles.includes(identity?.role));
   const querySequence = useRef(0);
@@ -679,18 +662,16 @@ export default function Admin() {
               value={search}
               onChange={(e) => Q(e.target.value)}
             />
-            <small>Overview</small>
             <button
               className={tab === 'Dashboard' ? 'selected' : ''}
               onClick={() => S('Dashboard')}
             >
-              ⌂　Dashboard
+              Dashboard
             </button>
             {navigation
-              .filter(([, , names]) => names.some(canSee))
-              .map(([heading, group, names]) => (
+              .filter(([, names]) => names.some(canSee))
+              .map(([group, names]) => (
                 <div key={group}>
-                  {heading && <small>{heading}</small>}
                   <button
                     className="navgroup"
                     aria-expanded={expanded.includes(group)}
@@ -709,32 +690,39 @@ export default function Admin() {
                     names
                       .filter(canSee)
                       .filter((n) =>
-                        n.toLowerCase().includes(search.toLowerCase()),
+                        (navLabel[n] || n)
+                          .toLowerCase()
+                          .includes(search.toLowerCase()),
                       )
                       .map((n) => (
                         <button
                           key={n}
                           className={
-                            'navchild ' + (tab === n ? 'selected' : '')
+                            'navchild ' +
+                            (tab === n && !(n === 'Products' && productEditor)
+                              ? 'selected'
+                              : '')
                           }
                           onClick={() => {
-                            S(n);
+                            S(n === 'Add Product' ? 'Products' : n);
                             D(null);
-                            if (n === 'Products') {
+                            if (n === 'Add Product') {
+                              F(empty);
+                              Step(0);
+                              M('');
+                              setProductEditor(true);
+                              loadTaxonomy().catch((e) => M(e.message));
+                            } else if (n === 'Products') {
                               setProductEditor(false);
                               refreshProducts().catch((e) => M(e.message));
                               loadTaxonomy().catch((e) => M(e.message));
                             }
                           }}
                         >
-                          {n === 'Products'
-                            ? 'All Products'
-                            : n === 'Inventory'
-                              ? 'Inventory list'
-                              : n}
+                          {navLabel[n] || n}
                         </button>
                       ))}
-                  {group === 'Sales & Fulfillment' &&
+                  {group === 'Orders' &&
                     tab === 'Orders' &&
                     expanded.includes(group) &&
                     states.map((s) => (
@@ -763,13 +751,6 @@ export default function Admin() {
                     ))}
                 </div>
               ))}
-            <small>Administration</small>
-            <button
-              className={tab === 'Settings' ? 'selected' : ''}
-              onClick={() => S('Settings')}
-            >
-              ⚙　Settings
-            </button>
             <div className="owner">
               <button onClick={() => Profile(!profile)}>
                 {identity?.name}　⌄

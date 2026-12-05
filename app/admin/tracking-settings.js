@@ -60,12 +60,10 @@ export default function TrackingSettings({ request }) {
 
   return (
     <section className="sl-tracking" aria-label="Storefront tracking settings">
-      <header>
-        <p>
-          Manage storefront tracking from one Google Tag Manager container.
-          Customers must allow analytics and marketing cookies before tags load.
-        </p>
-      </header>
+      <p className="sl-tracking-note">
+        Manage storefront tracking from one Google Tag Manager container.
+        Customers must allow analytics and marketing cookies before tags load.
+      </p>
       <div className="sl-tracking-grid">
         <article className="sl-form-card sl-tracking-primary">
           <h3>Google Tag Manager</h3>

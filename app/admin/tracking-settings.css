@@ -1,11 +1,12 @@
 .sl-tracking {
   max-width: 1050px;
 }
-.sl-tracking header p {
+.sl-tracking-note {
   background: #fff4ec;
   border-left: 3px solid #ea560e;
   padding: 14px 18px;
-  border-radius: 6px;
+  border-radius: 8px;
+  margin: 0 0 20px;
 }
 .sl-tracking-grid {
   display: grid;
@@ -14,6 +15,29 @@
 }
 .sl-tracking .sl-form-card {
   margin: 0;
+  padding: 20px 22px;
+  min-width: 0;
+  border: 1px solid #e9e4e0;
+  border-radius: 14px;
+  background: white;
+  box-shadow: 0 3px 10px #37180008;
+}
+.sl-tracking h3 {
+  margin: 0 0 8px;
+  font-size: 1.12rem;
+  font-weight: 700;
+}
+.sl-tracking-platform p {
+  margin: 0 0 10px;
+  color: #57514d;
+}
+.sl-tracking-primary form label:not(.sl-tracking-switch) {
+  display: grid;
+  gap: 6px;
+}
+.sl-tracking-primary input:not([type='checkbox']) {
+  width: 100%;
+  border-radius: 8px;
 }
 .sl-tracking-primary {
   grid-column: 1 / -1;
@@ -25,6 +49,15 @@
 }
 .sl-tracking-primary form button {
   justify-self: start;
+  padding: 10px 16px;
+  color: white;
+  background: #b63f08;
+  border: 1px solid #b63f08;
+  border-radius: 8px;
+  font-weight: 700;
+}
+.sl-tracking-primary form button:disabled {
+  opacity: 0.65;
 }
 .sl-tracking .sl-tracking-switch {
   display: flex;

@@ -4,3 +4,6 @@ node_modules/
 .wrangler/
 .env*
 .dev.vars*
+.wrangler-*.json
+*.sql.gz.age
+*.agekey

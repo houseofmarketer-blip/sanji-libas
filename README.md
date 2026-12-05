@@ -19,7 +19,7 @@ For the production-shaped local check, run `npm run preview`. With the local pre
 ## Store operations
 
 - Products retain uploaded images, descriptions, variants and metadata. Published products appear in the server-rendered collection and product pages. Use comma-separated size options. Products in Custom Made also accept measurements in inches.
-- Orders reserve stock at checkout. Cancel orders before shipment to release stock. A received return is a full-order return and restocks the quantities once. Only record a return as received when the stock can be resold.
+- Orders reserve stock at checkout. Cancel orders before shipment to release stock. Item and whole-order returns are supported. Record the received sellable quantity to restore stock once, then record any refund after returning the money.
 - Set the delivery fee in Store Setup. The checkout total includes the fee and any coupon. COD collection is recorded after delivery. POS records cash sales immediately. Returning stock and recording a refund are separate actions. Refunds are recorded after funds have been returned to the customer outside the app. Legacy orders have no payment record. Enter historical cash movements in Finance if they need to appear in the ledger.
 - Reports show order activity and delivered merchandise value. Finance is a cash ledger for recorded payments, refunds, purchases and manual movements. Purchase receipt increases stock and records the purchase cost.
 - Shipments support courier and tracking references for manual dispatch. Steadfast booking is enabled when `STEADFAST_API_KEY` and `STEADFAST_SECRET_KEY` are present. After an ambiguous booking response, look up the order number as the invoice on the courier portal and record the verified tracking reference. Update shipment and order statuses in the admin as delivery progresses.
@@ -33,6 +33,9 @@ For the production-shaped local check, run `npm run preview`. With the local pre
 4. Use the reviewed commands in the release runbook with a Cloudflare identity that has Workers and D1 permissions. In the Worker custom domains settings, attach `www.sanjilibas.com` in the domain's Cloudflare zone. Confirm TLS, the storefront, `/admin`, robots.txt and sitemap.xml on that URL. Configure an apex redirect if the zone already uses the apex for this shop.
 
 ## Handover
+
+- [Maintenance, disaster recovery and developer handover](MAINTENANCE.md)
+- [Developer source map](docs/architecture.md)
 
 - [Admin operations guide](docs/operations.md)
 - [Release, credentials, backups and maintenance](docs/release.md)

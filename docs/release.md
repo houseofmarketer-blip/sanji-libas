@@ -1,5 +1,7 @@
 # Cloudflare release and maintenance
 
+Start with the [maintenance and disaster recovery guide](../MAINTENANCE.md) for private GitHub operations, encrypted backup automation, health checks and the handover checklist.
+
 ## Environments and access
 
 Use separate Workers and D1 databases for local, staging and production. The tracked Wrangler DB ID references the existing database and must be verified before any remote command. Keep fixtures in local D1. Use Node.js 22 LTS or newer. Install dependencies with `npm ci`.

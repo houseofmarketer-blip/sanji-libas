@@ -25,7 +25,7 @@ Create suppliers and purchase orders, then mark a purchase received when the goo
 
 Use Customers to view recorded order history. Customer Groups can segment existing buyers by phone. Customers with a delivered purchase linked to a signed-in account can submit a review. Publish or hide it in Reviews.
 
-Set a fixed or percentage coupon, minimum basket value, inclusive expiry date, enabled status and optional maximum uses. Successful redemptions count toward the limit, including subsequent returns. Put current campaign text in Marketing. Store Setup controls branding, homepage banner, contact details, links, delivery charges, policies, analytics IDs and the low-stock threshold. Use digits beginning with `8801` for WhatsApp. Leave tracking IDs empty until the necessary disclosures and consent behavior have been reviewed. Visitors can opt in to analytics on the storefront.
+Set a fixed or percentage coupon, minimum basket value, inclusive expiry date, enabled status and optional maximum uses. Successful redemptions count toward the limit, including subsequent returns. Put current campaign text in Marketing. Store Setup controls branding, homepage banner, contact details, links, delivery charges, policies and the low-stock threshold. Use digits beginning with `8801` for WhatsApp. Owners manage GTM under Customers & Growth → Marketing & Tracking. See the [tracking setup guide](marketing-tracking.md).
 
 The product feeds are available at `/feeds/google.xml` and `/feeds/meta.xml`. Submit the desired feed with the merchant's own catalog configuration and verify rejected products in the provider's diagnostics.
 

@@ -140,7 +140,11 @@ export default function Admin() {
     [categories, setCategories] = useState([]),
     [brands, setBrands] = useState([]),
     [global, setGlobal] = useState(null),
-    [loadingProduct, setLoadingProduct] = useState(false);
+    [loadingProduct, setLoadingProduct] = useState(false),
+    [productEditor, setProductEditor] = useState(false),
+    [productSearch, setProductSearch] = useState(''),
+    [productStatus, setProductStatus] = useState('all');
+  const visibleProducts = items.filter(p => (!productSearch || [p.name,p.brand,p.sku,p.category].some(v => String(v || '').toLowerCase().includes(productSearch.toLowerCase()))) && (productStatus === 'all' || (productStatus === 'archived' ? !!p.archived_at : !p.archived_at && (productStatus === 'active' ? !!p.active : productStatus === 'draft' ? !p.active : Number(p.stock) === 0))));
   const steps = [
     'Basics',
     'Pricing',
@@ -226,6 +230,7 @@ export default function Admin() {
         originalImage: product.image,
       });
       Step(0);
+      setProductEditor(true);
       window.scrollTo(0, 0);
     } catch (error) {
       M(error.message);
@@ -446,6 +451,7 @@ export default function Admin() {
       F(empty);
       Step(0);
       await refreshProducts();
+      setProductEditor(false);
       M('Product saved successfully');
     } catch (e) {
       M(e.message);
@@ -715,6 +721,7 @@ export default function Admin() {
                             S(n);
                             D(null);
                             if (n === 'Products') {
+                              setProductEditor(false);
                               refreshProducts().catch((e) => M(e.message));
                               loadTaxonomy().catch((e) => M(e.message));
                             }
@@ -867,7 +874,7 @@ export default function Admin() {
                 <>
                   <Dashboard request={adminRequest} />
                   {canSee('Products') && (
-                    <button onClick={() => S('Products')}>
+                    <button onClick={() => { setProductEditor(false); S('Products'); }}>
                       Manage products
                     </button>
                   )}
@@ -876,7 +883,7 @@ export default function Admin() {
                 <>
                   {loadingProduct ? (
                     <p role="status">Loading product…</p>
-                  ) : (
+                  ) : productEditor ? (
                     <>
                       <div className="editorbar">
                         <div>
@@ -891,6 +898,7 @@ export default function Admin() {
                             onClick={() => {
                               F(empty);
                               Step(0);
+                              setProductEditor(false);
                             }}
                           >
                             Cancel
@@ -1260,8 +1268,10 @@ export default function Admin() {
                         </aside>
                       </div>
                     </>
-                  )}
-                  <div style={{ overflowX: 'auto' }}>
+                  ) : (
+                  <div className="sl-form-card" style={{ overflowX: 'auto' }}>
+                    <div className="editorbar"><h3>All Products</h3><button type="button" onClick={() => { F(empty); Step(0); M(''); setProductEditor(true); }}>+ Add Product</button></div>
+                    <div className="sl-tools"><input aria-label="Search products" placeholder="Search products..." value={productSearch} onChange={e => setProductSearch(e.target.value)} /><select aria-label="Product status" value={productStatus} onChange={e => setProductStatus(e.target.value)}>{['all','active','draft','out of stock','archived'].map(v => <option key={v} value={v}>{v}</option>)}</select></div>
                     <table
                       style={{
                         width: '100%',
@@ -1279,9 +1289,10 @@ export default function Admin() {
                         </tr>
                       </thead>
                       <tbody>
-                        {items.map((p) => (
+                        {!visibleProducts.length && <tr><td colSpan={5}>No matching products. Add a product to get started.</td></tr>}
+                        {visibleProducts.map((p) => (
                           <tr key={p.id}>
-                            <td>{p.name}</td>
+                            <td><div style={{display:'flex',alignItems:'center',gap:10}}>{p.image && <img src={p.image} alt="" style={{width:48,height:48,objectFit:'cover',borderRadius:6}}/>}{p.name}</div></td>
                             <td>{p.price}</td>
                             <td>{p.stock}</td>
                             <td>
@@ -1323,6 +1334,7 @@ export default function Admin() {
                       </tbody>
                     </table>
                   </div>
+                  )}
                 </>
               ) : tab === 'Orders' ? (
                 <div className="sl-orders">
@@ -1725,6 +1737,9 @@ export default function Admin() {
               border: 1px solid #ddd;
             }
             .steps {
+              min-width: 0;
+              max-width: 100%;
+              box-sizing: border-box;
               display: flex;
               gap: 6px;
               overflow: auto;
@@ -1750,10 +1765,13 @@ export default function Admin() {
             }
             .editorlayout {
               display: grid;
-              grid-template-columns: minmax(0, 1fr) 250px;
+              grid-template-columns: minmax(0, 1fr) minmax(0, 250px);
               gap: 18px;
             }
             .editorform {
+              min-width: 0;
+              width: 100%;
+              box-sizing: border-box;
               align-content: start;
             }
             .editorform textarea {
@@ -1765,6 +1783,11 @@ export default function Admin() {
               font: inherit;
             }
             .previewpanel {
+              position: static !important;
+              inset: auto !important;
+              width: auto !important;
+              min-width: 0;
+              max-width: 100%;
               display: grid;
               align-content: start;
               gap: 16px;

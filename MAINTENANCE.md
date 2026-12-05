@@ -277,3 +277,19 @@ Review lockfile, action pin, compatibility date and migration changes before mer
 | Images missing | Check D1 media through the active binding and external image hosting separately. Restore original vendor assets if needed. |
 
 The outgoing developer should watch a second operator clone and run the app, publish a synthetic product, edit a banner/delivery fee, verify an encrypted backup, restore it to staging, identify production targets and explain write-freeze and rollback. Record the successful rehearsal and give the business ownership of the accounts, code, domains, keys and archives. Retain the [source map](docs/architecture.md), [release runbook](docs/release.md), [launch audit](docs/launch-audit.md) and merchant guides with this handover.
+
+## Cloudflare branch previews
+
+Cloudflare Workers Builds reads `previews.d1_databases` from `wrangler.jsonc` for branch previews. The top-level `DB` binding serves the production configuration. The preview's `<REPLACE_ME>` value deliberately stops deployment until the account has a separate staging database.
+
+1. In Cloudflare open **Storage & databases → D1 SQL Database → Create database**. Create `sanji-libas-staging` in the same account as the Worker, or select the existing, dedicated staging database. Copy its **Database ID** from the database overview. The UUID is a resource identifier. Keep tokens and customer records private.
+2. Verify the ID differs from the live database. Update only `previews.d1_databases[0].database_id` in `wrangler.jsonc`, and update its `database_name` if the existing staging database uses a different name.
+3. From the repo root, use an authenticated staging operator account and generate a migration config containing only the staging database. Move any previous generated file aside first. Check the target before applying migrations. Use synthetic data in branch previews.
+
+```bash
+node scripts/preview-migrations-config.mjs
+npx wrangler d1 info PREVIEW_DB --config .wrangler-preview-migrations.json
+npx wrangler d1 migrations apply PREVIEW_DB --config .wrangler-preview-migrations.json --remote
+```
+
+4. Push the staging binding to the PR branch and review the Cloudflare Workers Builds result. Keep the branch command on `wrangler preview`. It uses the `previews` bindings. Any preview admin credentials belong in Preview secrets.

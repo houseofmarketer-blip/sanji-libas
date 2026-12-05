@@ -349,7 +349,7 @@ export default function Checkout({ initialRates, settings }) {
             Retry the same checkout to retrieve your confirmation or finish
             placing the order.
           </p>
-          <form onSubmit={submit}>
+          <form method="post" onSubmit={submit}>
             <button className="checkout-submit" disabled={busy}>
               {t(busy ? 'Confirming…' : 'Retry order confirmation')}
             </button>
@@ -377,7 +377,7 @@ export default function Checkout({ initialRates, settings }) {
           </a>
           <div className="checkout-main">
             <h1>{t('Checkout')}</h1>
-            <form id="delivery-checkout" onSubmit={submit}>
+            <form id="delivery-checkout" method="post" onSubmit={submit}>
               <section aria-labelledby="delivery-heading">
                 <h2 id="delivery-heading">{t('Delivery')}</h2>
                 <div className="checkout-fields">

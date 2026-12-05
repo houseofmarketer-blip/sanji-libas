@@ -75,7 +75,14 @@ const resources = {
   },
   categories: {
     roles: ['catalog'],
-    sql: `SELECT name,collection FROM categories UNION SELECT category,"group" FROM products ORDER BY collection,name LIMIT 500`,
+    sql: `WITH paths AS (
+      SELECT name,collection FROM categories
+      UNION SELECT category,"group" FROM products
+    )
+    SELECT paths.name,paths.collection,COUNT(p.id) AS products,
+      EXISTS(SELECT 1 FROM categories c WHERE c.name=paths.name AND c.collection=paths.collection) AS managed
+    FROM paths LEFT JOIN products p ON p.category=paths.name AND p."group"=paths.collection
+    GROUP BY paths.name,paths.collection ORDER BY paths.collection,paths.name LIMIT 500`,
   },
   brands: {
     roles: ['catalog'],
@@ -497,15 +504,58 @@ export async function POST(req, { params }) {
             .bind(b.action, String(b.order_id));
         }
         break;
-      case 'categories':
-        if (value(b.name) && value(b.collection)) {
+      case 'categories': {
+        const { action = 'create' } = b;
+        const name = value(b.name);
+        const collection = value(b.collection);
+        if (!name || !collection)
+          return problem('Enter a category and collection');
+        if (action === 'create') {
           stmt = db
             .prepare(
-              'INSERT INTO categories VALUES(?,?) ON CONFLICT(name) DO UPDATE SET collection=excluded.collection',
+              'INSERT INTO categories(name,collection) VALUES(?,?) ON CONFLICT(name) DO NOTHING',
             )
-            .bind(value(b.name), value(b.collection));
+            .bind(name, collection);
+          break;
         }
-        break;
+        if (action === 'remove') {
+          stmt = db
+            .prepare(
+              `DELETE FROM categories WHERE name=? AND collection=?
+            AND NOT EXISTS (SELECT 1 FROM products WHERE category=? AND "group"=?)`,
+            )
+            .bind(name, collection, name, collection);
+          break;
+        }
+        const originalName = value(b.original_name);
+        const originalCollection = value(b.original_collection);
+        if (action !== 'edit' || !originalName || !originalCollection)
+          return problem('Choose a saved category to edit');
+
+        const [updated] = await db.batch([
+          db
+            .prepare(
+              `UPDATE OR IGNORE categories SET name=?,collection=?
+            WHERE name=? AND collection=?`,
+            )
+            .bind(name, collection, originalName, originalCollection),
+          db
+            .prepare(
+              `INSERT INTO activity_log(actor,action,resource)
+            SELECT ?,?,? WHERE changes()>0`,
+            )
+            .bind(identity.email, 'updated', 'categories'),
+          db
+            .prepare(
+              `UPDATE products SET category=?,"group"=?
+            WHERE category=? AND "group"=? AND changes()>0`,
+            )
+            .bind(name, collection, originalName, originalCollection),
+        ]);
+        return updated.meta.changes
+          ? Response.json(payload, { headers: { 'Cache-Control': 'no-store' } })
+          : problem('Category changed or the name is already in use', 409);
+      }
       case 'brands':
         if (value(b.name))
           stmt = db

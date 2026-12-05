@@ -402,9 +402,14 @@ export default function Operations({
       try {
         setData(await request(endpoint));
         if (
-          ['inventory', 'purchases', 'variants', 'pos', 'returns'].includes(
-            config.path,
-          )
+          [
+            'categories',
+            'inventory',
+            'purchases',
+            'variants',
+            'pos',
+            'returns',
+          ].includes(config.path)
         )
           await refreshProducts();
       } catch (err) {
@@ -564,7 +569,34 @@ export default function Operations({
                           Edit
                         </button>
                       )
-                    : null;
+                    : config.path === 'categories'
+                      ? (row) => (
+                          <>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setSelected(row)}
+                            >
+                              {row.managed ? 'Edit' : 'Manage'}
+                            </button>
+                            {row.managed ? (
+                              <button
+                                type="button"
+                                disabled={busy || row.products > 0}
+                                onClick={() =>
+                                  mutate({
+                                    action: 'remove',
+                                    name: row.name,
+                                    collection: row.collection,
+                                  })
+                                }
+                              >
+                                Remove
+                              </button>
+                            ) : null}
+                          </>
+                        )
+                      : null;
   const visible = (data?.rows || []).filter((row) =>
     Object.values(row).some((value) =>
       String(value ?? '')
@@ -572,7 +604,9 @@ export default function Operations({
         .includes(term.toLowerCase()),
     ),
   );
-  const columns = Object.keys(data?.rows[0] || {});
+  const columns = Object.keys(data?.rows[0] || {}).filter(
+    (key) => key !== 'managed',
+  );
   async function customerHistory(phone) {
     try {
       setHistory(
@@ -648,13 +682,28 @@ export default function Operations({
           onError={setError}
         />
       )}
+      {config.path === 'categories' && (
+        <p>
+          Use Collection for the parent category and Category for its
+          subcategory. Existing products follow a saved category when it is
+          renamed or moved.
+        </p>
+      )}
       {config.fields && (
         <form
           className="module-form"
           key={JSON.stringify(selected)}
           onSubmit={(event) => {
             event.preventDefault();
-            mutate(Object.fromEntries(new FormData(event.currentTarget)));
+            const body = Object.fromEntries(new FormData(event.currentTarget));
+            if (config.path === 'categories' && selected?.managed) {
+              Object.assign(body, {
+                action: 'edit',
+                original_name: selected.name,
+                original_collection: selected.collection,
+              });
+            }
+            mutate(body);
           }}
         >
           {config.fields.map(([name, label, type]) => (

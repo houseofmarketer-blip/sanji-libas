@@ -937,6 +937,67 @@ test(
         path,
       );
     }
+    const categoryPath = ops + 'categories';
+    const another = token + '-unused';
+    await call(categoryPath, {
+      authorization,
+      body: { name: another, collection: 'Women' },
+    });
+    await call('/api/admin/products', {
+      authorization,
+      body: {
+        name: token + ' item',
+        group: 'Women',
+        category: token,
+        price: 450,
+        stock: 2,
+        active: 0,
+        image: '',
+      },
+    });
+    await call(categoryPath, {
+      authorization,
+      status: 409,
+      body: { action: 'remove', name: token, collection: 'Women' },
+    });
+    const edit = {
+      action: 'edit',
+      original_name: token,
+      original_collection: 'Women',
+      collection: 'Kids',
+    };
+    await call(categoryPath, {
+      authorization,
+      status: 409,
+      body: { ...edit, name: another },
+    });
+    const renamed = token + '-renamed';
+    await call(categoryPath, {
+      authorization,
+      body: { ...edit, name: renamed },
+    });
+    const entries = (await call(categoryPath, { authorization })).rows;
+    assert.ok(
+      entries.some(
+        (row) =>
+          row.name === renamed &&
+          row.collection === 'Kids' &&
+          row.products === 1 &&
+          row.managed === 1,
+      ),
+    );
+    assert.ok(
+      !entries.some((row) => row.name === token && row.collection === 'Women'),
+    );
+    await call(categoryPath, {
+      authorization,
+      body: { action: 'remove', name: another, collection: 'Women' },
+    });
+    assert.ok(
+      !(await call(categoryPath, { authorization })).rows.some(
+        (row) => row.name === another,
+      ),
+    );
     const campaign = {
       slug: token,
       title: 'Test offer campaign',

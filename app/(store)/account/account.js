@@ -71,6 +71,7 @@ export default function Account() {
       ) : (
         <>
           <form
+            method="post"
             onSubmit={(event) => {
               event.preventDefault();
               change(

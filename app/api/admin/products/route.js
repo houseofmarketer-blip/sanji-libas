@@ -1,3 +1,4 @@
+import { meetsProductImageMinimum } from '../../../../lib/product-images';
 import { activity, authorize, problem } from '../../../../lib/admin';
 import { variantRows } from '../../../../lib/inventory';
 import { mergeDetails, productVideoUrl } from '../../../../lib/catalog';
@@ -139,6 +140,29 @@ export async function POST(req) {
       )
     ) {
       return problem('Upload up to six compressed gallery images');
+    }
+    const coverTooSmall =
+      p.image.startsWith('data:') && !meetsProductImageMinimum(p.image);
+    const smallGallery = gallery.filter(
+      (image) => !meetsProductImageMinimum(image),
+    );
+    if (coverTooSmall || smallGallery.length) {
+      const prior =
+        p.id &&
+        (await db
+          .prepare(
+            `SELECT p.image,CASE WHEN json_valid(d.data) THEN json_extract(d.data,'$.galleryImages') END AS gallery
+        FROM products p LEFT JOIN product_details d ON d.product_id=p.id WHERE p.id=?`,
+          )
+          .bind(p.id)
+          .first());
+      const oldGallery = prior?.gallery ? JSON.parse(prior.gallery) : [];
+      if (
+        (coverTooSmall && prior?.image !== p.image) ||
+        smallGallery.some((image) => !oldGallery.includes(image))
+      ) {
+        return problem('Upload product photos at least 500 × 500 pixels.');
+      }
     }
     const optionalPrice = (value) =>
       value == null ||

@@ -3,6 +3,7 @@ import { useState, useCallback, useEffect, useRef } from 'react';
 import Operations, { modules } from './operations';
 import { dateInDhaka } from '../../lib/dates';
 import Dashboard from './dashboard';
+import { minimumProductSide } from '../../lib/product-images';
 const catalog = {
   Women: [
     'Three Piece',
@@ -211,7 +212,11 @@ export default function Admin() {
         M('Restore this product to edit it');
         return;
       }
-      F({ ...product, originalStock: product.stock });
+      F({
+        ...product,
+        originalStock: product.stock,
+        originalImage: product.image,
+      });
       Step(0);
       window.scrollTo(0, 0);
     } catch (error) {
@@ -349,9 +354,17 @@ export default function Admin() {
     )
       throw Error('Choose a JPG, PNG or WebP under 10 MB');
     const bitmap = await createImageBitmap(file);
+    const shortest = Math.min(bitmap.width, bitmap.height);
+    const longest = Math.max(bitmap.width, bitmap.height);
+    if (shortest < minimumProductSide || longest / shortest > 4) {
+      bitmap.close();
+      throw Error(
+        'Choose a product photo at least 500 × 500 pixels with a portrait, square or landscape crop',
+      );
+    }
     const scale = Math.min(
       1,
-      (gallery ? 900 : 1200) / Math.max(bitmap.width, bitmap.height),
+      Math.max(minimumProductSide / shortest, (gallery ? 900 : 1200) / longest),
     );
     const canvas = document.createElement('canvas');
     canvas.width = Math.max(1, Math.round(bitmap.width * scale));
@@ -405,6 +418,22 @@ export default function Admin() {
     }
     Busy(true);
     try {
+      if (
+        form.image?.startsWith('https://') &&
+        form.image !== form.originalImage
+      ) {
+        const image = new Image();
+        image.src = form.image;
+        try {
+          await image.decode();
+        } catch {
+          throw Error('The product image URL could not be loaded');
+        }
+        if (
+          Math.min(image.naturalWidth, image.naturalHeight) < minimumProductSide
+        )
+          throw Error('Use an image URL at least 500 × 500 pixels');
+      }
       await request('POST', { ...form, active });
       F(empty);
       Step(0);

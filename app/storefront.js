@@ -13,55 +13,17 @@ import RecentProducts from './recent-products';
 import StoreFooter from './store-footer';
 import { commerceEvent } from '../lib/conversions';
 import MeasurementConsent from './measurement-consent';
-const groups = {
-  Women: [
-    'Three Piece',
-    'Two Piece',
-    'Co-ord Sets',
-    'Kurti',
-    'Saree',
-    'Gown',
-    'Tops',
-    'Shirts',
-    'Pants',
-    'Abaya',
-    'Hijab',
-  ],
-  Kids: ['Frock', 'Baby Girl Dress', 'Kids Co-ord', 'Party Dress'],
-  Matching: [
-    'Mother & Daughter',
-    'Sister Matching',
-    'Couple Matching',
-    'Family Matching',
-  ],
-  'Combo Offers': ['Dress Combo', 'Best Friend Combo', 'Mother-Daughter Combo'],
-  'Custom Made': ['Custom Size', 'Custom Design'],
-};
-function Art({ p, priority = false }) {
-  return (
-    <div
-      className="productArt"
-      style={{ backgroundColor: p.color || '#e9ddd2' }}
-    >
-      {p.image ? (
-        <img
-          src={p.image}
-          alt={p.name}
-          loading={priority ? 'eager' : 'lazy'}
-          decoding="async"
-        />
-      ) : (
-        <svg viewBox="0 0 160 180" aria-hidden="true">
-          <path
-            d="M57 20 L37 28 12 65 35 81 48 62 35 151 125 151 112 62 125 81 148 65 123 28 103 20 Q80 50 57 20Z"
-            fill="#fff"
-            opacity=".7"
-          />
-        </svg>
-      )}
-    </div>
-  );
-}
+import { groups } from '../lib/collections';
+import SiteHeader from './site-header';
+import StoreHero from './store-hero';
+import { ProductCard, ProductMedia, Price } from './product-card';
+import {
+  Drawer,
+  BagContents,
+  addBagLine,
+  readBag,
+  saveBag,
+} from './shopping-drawer';
 export default function Storefront({
   initialProducts: products,
   catalogUnavailable,
@@ -140,22 +102,25 @@ export default function Storefront({
   };
   useEffect(() => {
     try {
-      B(JSON.parse(localStorage.getItem('sl-cart') || '[]'));
+      B(readBag());
       W(JSON.parse(localStorage.getItem('sl-saved') || '[]'));
     } catch {}
     R(true);
-    const id = new URLSearchParams(window.location.search).get('product');
+    const params = new URLSearchParams(window.location.search);
+    const id = params.get('product');
     const p = products.find((x) => String(x.id) === id);
+    const group = params.get('collection');
+    if (group) {
+      G(group);
+      C(params.get('category') || 'All');
+    }
+    if (params.get('bag') === '1') P('bag');
     if (id) selectProduct(p, id);
   }, [products]);
   useEffect(() => {
     if (ready) {
       try {
-        const snapshot = JSON.stringify(cart);
-        if (localStorage.getItem('sl-cart') !== snapshot) {
-          localStorage.setItem('sl-cart', snapshot);
-          localStorage.setItem('sl-cart-generation', crypto.randomUUID());
-        }
+        saveBag(cart);
         localStorage.setItem('sl-saved', JSON.stringify(saved));
       } catch {}
     }
@@ -187,39 +152,12 @@ export default function Storefront({
             : 0,
     );
   const add = (p) => {
-    const available = variantStock(p, size, color);
-    if (!available) return;
-    if (
-      cart
-        .filter(
-          (line) =>
-            line.id === p.id &&
-            (!p.variant_tracked ||
-              (line.size === size && line.color === color)),
-        )
-        .reduce((sum, line) => sum + (line.quantity || 1), 1) > available
-    ) {
-      N('There is no more stock of this product');
+    try {
+      B(addBagLine(cart, p, size, color, custom));
+    } catch (error) {
+      N(error.message);
       return;
     }
-    if (cart.length >= 20) {
-      N('Your bag can have up to 20 lines');
-      return;
-    }
-    B((old) => [
-      ...old,
-      {
-        id: p.id,
-        name: p.name,
-        price: p.price,
-        stock: available,
-        image: p.image,
-        color,
-        size,
-        measurements: size === 'Custom' ? custom : undefined,
-        quantity: 1,
-      },
-    ]);
     commerceEvent(store.settings, 'add_to_cart', {
       value: p.price,
       items: [{ item_id: String(p.id), price: p.price, quantity: 1 }],
@@ -237,135 +175,55 @@ export default function Storefront({
       className="storefront-shell"
       style={{ '--store-accent': store.settings.brand_color || '#ff5000' }}
     >
-      <div className="announcement">
-        CUSTOM MADE, JUST FOR YOU · SANJI LIBAS
-      </div>
-      <header>
-        <a className="brand" href="/">
-          {store.settings.logo_url ? (
-            <img
-              className="store-logo"
-              src={store.settings.logo_url}
-              alt={store.settings.store_name || 'Sanji Libas'}
-            />
-          ) : (
-            store.settings.store_name || (
-              <>
-                <span>Sanji</span>Libas
-              </>
-            )
-          )}
-        </a>
-        <nav aria-label="Collections">
-          {Object.entries(collections).map(([group, categories]) => (
-            <details key={group}>
-              <summary>{group}</summary>
-              <div className="collection-menu">
-                <button
-                  onClick={(e) => {
-                    choose(group);
-                    e.currentTarget.closest('details').open = false;
-                  }}
-                >
-                  Shop all {group}
-                </button>
-                {categories.map((category) => (
-                  <button
-                    key={category}
-                    onClick={(e) => {
-                      choose(group, category);
-                      e.currentTarget.closest('details').open = false;
-                    }}
-                  >
-                    {category}
-                  </button>
-                ))}
-              </div>
-            </details>
-          ))}
-        </nav>
-        <div className="actions">
-          <a href="/account">Account</a>
-          <a href="/track">Track order</a>
-          <button aria-label="Wishlist" onClick={() => P('saved')}>
-            ♡ {saved.length}
-          </button>
-          <button onClick={() => P('bag')}>Bag ({cart.length})</button>
-        </div>
-      </header>
+      <SiteHeader
+        settings={store.settings}
+        collections={collections}
+        onChoose={choose}
+        onSearch={() => {
+          document.getElementById('shop')?.scrollIntoView();
+          document
+            .getElementById('catalog-search')
+            ?.focus({ preventScroll: true });
+        }}
+        onBag={() => P('bag')}
+        onWishlist={() => P('saved')}
+        bagCount={cart.reduce((sum, row) => sum + (row.quantity || 1), 0)}
+        wishlistCount={saved.length}
+      />
       <main>
-        <section className="hero">
-          <div>
-            <small>THE MATCHING EDIT</small>
-            <h1>
-              {store.settings.banner_title || (
-                <>
-                  Made for you.
-                  <br />
-                  Better together.
-                </>
-              )}
-            </h1>
-            <p>
-              {store.settings.banner_copy ||
-                'Everyday elegance, custom fits and matching moments for the whole family.'}
-            </p>
-            <button
-              className="cta"
-              onClick={() => choose('Matching', 'Mother & Daughter')}
+        <StoreHero
+          settings={store.settings}
+          campaigns={store.campaigns}
+          products={products}
+          choose={choose}
+        />
+        {store.campaigns
+          .filter((c) => !c.image_url)
+          .map((c) => (
+            <section
+              key={c.slug || c.title + c.collection}
+              className="section promotion storefront-width"
             >
-              Explore matching outfits
-            </button>
-          </div>
-          {(store.settings.banner_image ||
-            products.find((p) => p.group === 'Matching' && p.image)) && (
-            <div className="heroArt">
-              <Art
-                priority
-                p={
-                  store.settings.banner_image
-                    ? {
-                        name:
-                          store.settings.banner_title ||
-                          'Sanji Libas collection',
-                        image: store.settings.banner_image,
-                      }
-                    : products.find((p) => p.group === 'Matching' && p.image)
-                }
-              />
-            </div>
-          )}
-        </section>
-        {store.campaigns.map((c) => (
-          <section key={c.title + c.collection} className="section promotion">
-            <h2>{c.title}</h2>
-            <p>{c.copy}</p>
-            <button className="cta" onClick={() => choose(c.collection)}>
-              Shop {c.collection}
-            </button>
-          </section>
-        ))}
+              <h2>{c.title}</h2>
+              <p>{c.copy}</p>
+              <button className="cta" onClick={() => choose(c.collection)}>
+                Shop {c.collection}
+              </button>
+            </section>
+          ))}
         <section className="section" id="collections">
-          <small>FIND YOUR STYLE</small>
           <h2>Shop by collection</h2>
-          <div className="categoryGrid">
-            {Object.keys(collections).map((g, i) => (
+          <div className="categoryGrid fashion-collections">
+            {Object.keys(collections).map((g) => (
               <button key={g} onClick={() => choose(g)}>
-                <Art
-                  p={{
+                <ProductMedia
+                  product={{
                     name: g,
                     image: products.find((p) => p.group === g && p.image)
                       ?.image,
-                    color: [
-                      '#d8b7a4',
-                      '#d9c9af',
-                      '#c2c9b8',
-                      '#e2c1c5',
-                      '#ddd0c1',
-                    ][i],
                   }}
                 />
-                <b>{g}</b>
+                <span>{g}</span>
               </button>
             ))}
           </div>
@@ -392,19 +250,18 @@ export default function Storefront({
               <h2>{title}</h2>
               <div className="products">
                 {list.map((p) => (
-                  <article key={p.id}>
-                    <a href={productPath(p)}>
-                      <Art p={p} />
-                      <h3>{p.name}</h3>
-                    </a>
-                    <p>৳{p.price.toLocaleString('en-BD')}</p>
-                  </article>
+                  <ProductCard
+                    key={p.id}
+                    product={p}
+                    saved={saved.includes(p.id)}
+                    onWish={() => wish(p)}
+                    onQuick={() => selectProduct(p)}
+                  />
                 ))}
               </div>
             </section>
           ))}
         <section className="section" id="shop">
-          <small>THE SANJI LIBAS EDIT</small>
           <h2>Discover your favorites</h2>
           <div className="filters">
             {['All', ...Object.keys(collections)].map((g) => (
@@ -435,6 +292,7 @@ export default function Storefront({
           )}
           <div className="toolbar">
             <input
+              id="catalog-search"
               placeholder="Search products"
               aria-label="Search products"
               value={search}
@@ -468,50 +326,29 @@ export default function Storefront({
           </p>
           <div className="products">
             {shown.map((p) => (
-              <article key={p.id}>
-                <div className="tile">
-                  <button
-                    className="imageButton"
-                    onClick={() => selectProduct(p)}
-                  >
-                    <Art p={p} />
-                  </button>
-                  <button
-                    className="heart"
-                    aria-label="Toggle wishlist"
-                    onClick={() => wish(p)}
-                  >
-                    {saved.includes(p.id) ? '♥' : '♡'}
-                  </button>
-                </div>
-                <small>{p.group}</small>
-                <h3>
-                  <a href={productPath(p)}>{p.name}</a>
-                </h3>
-                <p>৳{p.price.toLocaleString()}</p>
-                <button onClick={() => selectProduct(p)}>Choose size</button>
-              </article>
+              <ProductCard
+                key={p.id}
+                product={p}
+                saved={saved.includes(p.id)}
+                onWish={() => wish(p)}
+                onQuick={() => selectProduct(p)}
+              />
             ))}
           </div>
         </section>
-        <section className="section">
-          <h2>Made to fit you</h2>
-          <p>Explore custom sizing and personalized outfits.</p>
-          <button className="cta" onClick={() => choose('Custom Made')}>
-            Explore custom made
-          </button>
-        </section>
       </main>
       {selected && (
-        <aside role="dialog" aria-label="Product details">
-          <button onClick={closeProduct}>Close ×</button>
+        <Drawer
+          label="Product details"
+          title={selected.name}
+          close={closeProduct}
+        >
           {selected.image || selected.gallery_count ? (
             <ProductGallery product={selected} />
           ) : (
-            <Art p={selected} />
+            <ProductMedia product={selected} />
           )}
-          <h2>{selected.name}</h2>
-          <p>৳{selected.price}</p>
+          <Price product={selected} />
           {productVideoUrl(selected.video) && (
             <p>
               <a
@@ -597,66 +434,26 @@ export default function Storefront({
             </button>
             {notice && <p role="alert">{notice}</p>}
           </form>
-        </aside>
+        </Drawer>
       )}
       {panel && (
-        <aside role="dialog" aria-label={panel}>
-          <button onClick={() => P('')}>Close ×</button>
-          <h2>{panel === 'bag' ? 'Your bag' : 'Your wishlist'}</h2>
+        <Drawer
+          label={panel}
+          title={panel === 'bag' ? 'Your bag' : 'Your wishlist'}
+          close={() => P('')}
+        >
           {panel === 'bag' ? (
-            <>
-              {cart.map((p, i) => (
-                <div className="cartrow" key={i}>
-                  {p.name} · {p.size} · ৳{p.price}
-                  <label>
-                    Quantity{' '}
-                    <input
-                      type="number"
-                      min="1"
-                      max={Math.min(20, p.stock || 20)}
-                      value={p.quantity || 1}
-                      onChange={(e) =>
-                        B((old) =>
-                          old.map((x, j) =>
-                            i === j
-                              ? {
-                                  ...x,
-                                  quantity: Math.max(
-                                    1,
-                                    Math.min(
-                                      20,
-                                      p.stock || 20,
-                                      Number(e.target.value) || 1,
-                                    ),
-                                  ),
-                                }
-                              : x,
-                          ),
-                        )
-                      }
-                    />
-                  </label>
-                  <button onClick={() => B(cart.filter((_, j) => i !== j))}>
-                    Remove
-                  </button>
-                </div>
-              ))}
-              <strong>
-                Subtotal: ৳
-                {cart.reduce((a, p) => a + p.price * (p.quantity || 1), 0)}
-              </strong>
-              {cart.length > 0 && (
-                <a className="cta" href="/checkout">
-                  Checkout
-                </a>
-              )}
-            </>
-          ) : (
+            <BagContents cart={cart} update={B} close={() => P('')} />
+          ) : products.filter((p) => saved.includes(p.id)).length ? (
             products
               .filter((p) => saved.includes(p.id))
               .map((p) => (
-                <div className="cartrow" key={p.id}>
-                  {p.name}
+                <div className="wishlist-row" key={p.id}>
+                  <ProductMedia product={p} />
+                  <div>
+                    <strong>{p.name}</strong>
+                    <Price product={p} />
+                  </div>
                   <button
                     onClick={() => {
                       P('');
@@ -667,8 +464,10 @@ export default function Storefront({
                   </button>
                 </div>
               ))
+          ) : (
+            <p>Your wishlist is empty.</p>
           )}
-        </aside>
+        </Drawer>
       )}
       <RecentProducts />
       <StoreFooter settings={store.settings}>

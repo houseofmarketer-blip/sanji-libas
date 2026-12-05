@@ -363,3 +363,98 @@
     scroll-margin-top: 12px;
   }
 }
+
+/* Checkout shares the store's warm neutrals and orange action color. */
+.checkout-header {
+  background: #fff;
+  border-bottom: 1px solid #e8ded8;
+}
+.checkout-header .brand {
+  font:
+    700 clamp(1.55rem, 3vw, 2.15rem)/1 Georgia,
+    serif;
+  letter-spacing: -0.07em;
+}
+.checkout-header .brand span {
+  color: var(--accent);
+}
+.checkout-layout {
+  min-height: calc(100vh - 87px);
+}
+.checkout-main h1 {
+  font-size: clamp(2.8rem, 4.4vw, 4.3rem);
+  letter-spacing: -0.065em;
+  margin-bottom: 30px;
+}
+.checkout-main h2,
+.checkout-summary h2,
+.checkout-payment legend {
+  font:
+    400 clamp(1.45rem, 2.6vw, 2rem)/1.14 Georgia,
+    serif;
+  letter-spacing: -0.035em;
+}
+.checkout-layout .checkout-summary,
+.checkout-mobile-summary {
+  background: #f8f3ee;
+}
+.checkout-fields input,
+.checkout-fields textarea,
+.checkout-coupon input,
+.checkout-coupon button,
+.checkout-submit {
+  border-radius: 4px;
+}
+.checkout-thumb {
+  background: #e9dcd3;
+}
+.checkout-submit {
+  min-height: 50px;
+}
+.checkout-submit:hover {
+  background: #251b16;
+  color: #fff;
+}
+.checkout-result.confirmed-receipt {
+  width: min(100% - 40px, 620px);
+  margin: clamp(36px, 8vw, 100px) auto;
+  padding: clamp(24px, 6vw, 56px);
+  border: 1px solid #ecded4;
+  border-radius: 12px;
+  background: #fdf9f5;
+}
+.confirmed-receipt h1 {
+  margin-bottom: 13px;
+  letter-spacing: -0.055em;
+}
+.confirmed-receipt .checkout-check {
+  border-radius: 50%;
+}
+.confirmed-receipt .receipt-ledger {
+  margin: 24px 0;
+  padding: 17px 18px;
+  background: #fff;
+  border: 1px solid #eee3dc;
+  border-radius: 6px;
+  font-size: 0.91rem;
+}
+.confirmed-receipt .receipt-ledger div:last-child {
+  border-top: 1px solid #eee3dc;
+  padding-top: 12px;
+  font-weight: 750;
+}
+.confirmed-receipt p {
+  color: #63534b;
+  margin: 0;
+}
+.confirmed-receipt .checkout-submit {
+  width: 100%;
+}
+@media (max-width: 760px) {
+  .checkout-layout .checkout-main h1 {
+    margin-bottom: 22px;
+  }
+  .checkout-layout .checkout-summary-inner {
+    padding-bottom: 38px;
+  }
+}

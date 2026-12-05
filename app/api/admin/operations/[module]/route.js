@@ -661,12 +661,14 @@ export async function POST(req, { params }) {
           value(b.title) &&
           value(b.copy, 500) &&
           value(b.collection) &&
+          (b.image_url == null ||
+            validStoreSetting('banner_image', b.image_url.trim?.())) &&
           integer(b.enabled, 0, 1)
         ) {
           stmt = db
             .prepare(
-              `INSERT INTO campaigns VALUES(?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET
-            title=excluded.title,copy=excluded.copy,collection=excluded.collection,enabled=excluded.enabled`,
+              `INSERT INTO campaigns(slug,title,copy,collection,enabled,image_url) VALUES(?,?,?,?,?,?) ON CONFLICT(slug) DO UPDATE SET
+            title=excluded.title,copy=excluded.copy,collection=excluded.collection,enabled=excluded.enabled,image_url=excluded.image_url`,
             )
             .bind(
               b.slug,
@@ -674,6 +676,7 @@ export async function POST(req, { params }) {
               value(b.copy, 500),
               value(b.collection),
               Number(b.enabled),
+              b.image_url?.trim() || null,
             );
         }
         break;

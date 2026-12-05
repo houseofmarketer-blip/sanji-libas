@@ -71,7 +71,12 @@ test(
       active: 1,
       description: 'Made to measure.',
       sizes: 'Petite, Tall',
-      image: 'data:image/png;base64,iVBORw0KGgo=',
+      image:
+        'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAfQAAAH0CAMAAAD8CC+4AAAAA1BMVEWmeGTXtkq3AAABCUlEQVR42u3BAQEAAACCIP+vbkhAAQAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADAlwHSsQABI3OGOgAAAABJRU5ErkJggg==',
+    });
+    await call('/api/admin/products',{
+      status:400,authorization,body:{name:'Undersized photo',group:'Women',category:'Kurti',price:100,stock:1,active:1,
+        image:'data:image/png;base64,iVBORw0KGgo='}
     });
     const product = (await call('/api/products')).find(
       (row) => row.name === name,
@@ -909,5 +914,23 @@ test(
         path,
       );
     }
+    const campaign = {
+      slug: token,
+      title: 'Test offer campaign',
+      copy: 'Promotional fixture',
+      collection: 'Women',
+      enabled: 1,
+      image_url: 'https://assets.example.test/campaign.webp',
+    };
+    await call(ops + 'marketing', { authorization, body: campaign });
+    const publicStore = await call('/api/store');
+    assert.equal(
+      publicStore.campaigns.find((row) => row.slug === token).image_url,
+      campaign.image_url,
+    );
+    await call(ops + 'marketing', {
+      authorization,
+      body: { ...campaign, enabled: 0 },
+    });
   },
 );

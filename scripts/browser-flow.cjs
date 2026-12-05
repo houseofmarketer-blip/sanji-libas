@@ -37,9 +37,9 @@ const authorization =
     await page.getByLabel('Product name').fill(product);
     const png = await page.evaluate(() => {
       const cv = document.createElement('canvas');
-      cv.width = 24;
-      cv.height = 32;
-      cv.getContext('2d').fillRect(0, 0, 24, 32);
+      cv.width = 640;
+      cv.height = 800;
+      cv.getContext('2d').fillRect(0, 0, 640, 800);
       return cv.toDataURL().split(',')[1];
     });
     const image = {
@@ -114,6 +114,20 @@ const authorization =
 
     await page.goto(base);
     await page.getByRole('heading', { name: 'New arrivals' }).waitFor();
+    const menu = page.getByRole('navigation', { name: 'Collections' });
+    await menu.getByRole('button', { name: 'Women', exact: true }).click();
+    await menu
+      .getByRole('link', { name: 'Three Piece', exact: true })
+      .waitFor();
+    await page.keyboard.press('Escape');
+    await menu
+      .getByRole('link', { name: 'Three Piece', exact: true })
+      .waitFor({ state: 'hidden' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.getByRole('button', { name: 'Shop menu' }).click();
+    await menu.getByRole('button', { name: 'Women', exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Shop menu' }).click();
+    await page.setViewportSize({ width: 1366, height: 940 });
     await page.getByRole('link', { name: product }).first().click();
     await page.getByRole('heading', { name: product, exact: true }).waitFor();
     const video = page.getByRole('link', {
@@ -129,8 +143,7 @@ const authorization =
       .getByRole('dialog', { name: product + ' enlarged photo' })
       .waitFor();
     await page.getByRole('button', { name: 'Close zoom' }).click();
-    await page.getByRole('link', { name: 'Choose size and shop' }).click();
-    const details = page.getByRole('dialog', { name: 'Product details' });
+    const details = page.locator('.fashion-buy-form');
     await details.getByLabel('Color').selectOption('Ivory');
     assert.equal(
       await details.getByRole('button', { name: 'Add to bag' }).isDisabled(),

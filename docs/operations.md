@@ -32,3 +32,9 @@ The product feeds are available at `/feeds/google.xml` and `/feeds/meta.xml`. Su
 ## Limitations to account for
 
 Customer checkout shows the order number and online confirmation as soon as D1 commits the order. Transactional SMS and emails require a provider. The account page lists purchases made while signed in and guest tracking remains available through the order ID and phone. Abandoned checkout contact details are not collected. Track each documented size and color by allocating pooled stock, and record returns against individual purchased lines.
+
+## Storefront imagery and campaigns
+
+Use Store Setup to set the desktop homepage image and an optional mobile crop alongside the banner title and copy. Use Marketing to publish an offer with a collection and optional HTTPS campaign image. Offers with images appear in the homepage carousel and offers without images remain reachable as text banners. Disabling a campaign hides it publicly. The checkout continues to use separately configured and validated coupon rules.
+
+Upload cover and gallery photos at least 500 × 500 pixels. Use portrait images for consistent catalog framing and an editorial landscape image for the homepage. The gallery preserves the original aspect ratio at zoom. New external cover URLs are checked by the admin browser. Review imported or legacy images separately, since existing photos are retained. Set a product brand to control its related products carousel.

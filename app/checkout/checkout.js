@@ -286,13 +286,13 @@ export default function Checkout({ initialRates, settings }) {
         </div>
       </header>
       {receipt ? (
-        <main className="checkout-result" role="status">
+        <main className="checkout-result confirmed-receipt" role="status">
           <div className="checkout-check" aria-hidden="true">
             ✓
           </div>
           <h1>{t('Order confirmed')}</h1>
           <p>{t('Thank you for shopping with Sanji Libas.')}</p>
-          <dl className="checkout-totals">
+          <dl className="checkout-totals receipt-ledger">
             <div>
               <dt>{t('Order number')}</dt>
               <dd>#{receipt.id}</dd>
@@ -300,6 +300,10 @@ export default function Checkout({ initialRates, settings }) {
             <div>
               <dt>{t('Delivery')}</dt>
               <dd>{money(receipt.shipping)}</dd>
+            </div>
+            <div>
+              <dt>{t('Payment')}</dt>
+              <dd>{t('Cash on Delivery')}</dd>
             </div>
             <div>
               <dt>{t('Total due on delivery')}</dt>

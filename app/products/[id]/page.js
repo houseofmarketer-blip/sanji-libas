@@ -1,4 +1,13 @@
 import { cache } from 'react';
+import { getCloudflareContext } from '@opennextjs/cloudflare';
+import SiteHeader from '../../site-header';
+import StoreFooter from '../../store-footer';
+import ProductPurchase from '../../product-purchase';
+import RelatedCarousel from '../../related-carousel';
+import { Price, ProductMedia } from '../../product-card';
+import { groups } from '../../../lib/collections';
+import { publicStore } from '../../../lib/store-settings';
+import MeasurementConsent from '../../measurement-consent';
 import { notFound, permanentRedirect } from 'next/navigation';
 import ProductReviews from '../../product-reviews';
 import ProductGallery from '../../product-gallery';
@@ -66,7 +75,12 @@ export default async function Page({ params }) {
       (color) => variantStock(p, size, color) > 0,
     ),
   );
-  const related = await relatedProducts(p);
+  const { env } = await getCloudflareContext({ async: true });
+  const [related, { settings }] = await Promise.all([
+    relatedProducts(p),
+    publicStore(env.DB),
+  ]);
+  const brand = p.brand?.trim() || 'Sanji Libas';
   const schema = {
     '@context': 'https://schema.org',
     '@type': 'Product',
@@ -106,89 +120,105 @@ export default async function Page({ params }) {
     ],
   };
   return (
-    <main className="section product-page">
-      <script
-        type="application/ld+json"
-        dangerouslySetInnerHTML={{
-          __html: JSON.stringify([schema, breadcrumbs]).replace(
-            /</g,
-            '\\u003c',
-          ),
-        }}
-      />
-      <a href="/">Sanji Libas / Shop</a>
-      <h1>{p.name}</h1>
-      <ProductGallery product={p} />
-      {video && (
-        <p>
+    <div
+      className="fashion-pdp-shell"
+      style={{ '--store-accent': settings.brand_color || '#ff5000' }}
+    >
+      <SiteHeader settings={settings} collections={groups} />
+      <main className="fashion-pdp">
+        <script
+          type="application/ld+json"
+          dangerouslySetInnerHTML={{
+            __html: JSON.stringify([schema, breadcrumbs]).replace(
+              /</g,
+              '\\u003c',
+            ),
+          }}
+        />
+        <nav className="fashion-crumbs" aria-label="Breadcrumb">
+          <a href="/">Home</a>
+          <span aria-hidden="true">/</span>
           <a
-            className="product-video"
-            href={video}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={
+              '/?' +
+              new URLSearchParams({
+                collection: p.group,
+                category: p.category,
+              }) +
+              '#shop'
+            }
           >
-            Watch product video on YouTube
+            {p.category}
           </a>
-        </p>
-      )}
-      <p>
-        {p.group} · {p.category}
-      </p>
-      <h2>
-        {p.regular_price > p.price && <del>৳{p.regular_price}</del>} ৳{p.price}
-      </h2>
-      <p className="product-description">{description(p)}</p>
-      {p.size_guide && (
-        <details>
-          <summary>Size guide</summary>
-          <p className="product-description">{p.size_guide}</p>
-        </details>
-      )}
-      <dl>
-        <dt>Sizes</dt>
-        <dd>{productSizes(p).join(', ')}</dd>
-        {p.fabric && (
-          <>
-            <dt>Fabric</dt>
-            <dd>{p.fabric}</dd>
-          </>
-        )}
-        {p.color && (
-          <>
-            <dt>Color</dt>
-            <dd>{p.color}</dd>
-          </>
-        )}
-        {p.brand && (
-          <>
-            <dt>Brand</dt>
-            <dd>{p.brand}</dd>
-          </>
-        )}
-      </dl>
-      <p>
-        {sellable ? 'In stock' : 'Out of stock'} · Cash on delivery in
-        Bangladesh
-      </p>
-      {sellable && (
-        <a className="cta" href={'/?product=' + p.id}>
-          Choose size and shop
-        </a>
-      )}
-      {!!related.length && (
-        <section className="product-recent">
-          <h2>Related products</h2>
-          <div className="product-links">
-            {related.map((row) => (
-              <a key={row.id} href={productPath(row)}>
-                {row.name} · ৳{row.price}
-              </a>
-            ))}
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">{p.name}</span>
+        </nav>
+        <div className="fashion-pdp-grid">
+          {p.image || p.gallery_count ? (
+            <ProductGallery product={p} />
+          ) : (
+            <ProductMedia product={p} />
+          )}
+          <div className="fashion-pdp-info">
+            <span className="fashion-pdp-category">
+              {brand} · {p.category}
+            </span>
+            <h1>{p.name}</h1>
+            <Price product={p} />
+            <ProductPurchase product={p} settings={settings} />
+            {p.stock > 0 && (
+              <p className="fashion-pdp-category">
+                Cash on delivery across Bangladesh
+              </p>
+            )}
+            {p.description && (
+              <p className="product-description fashion-pdp-description">
+                {p.description}
+              </p>
+            )}
+            {(p.fabric || p.color) && (
+              <dl className="fashion-pdp-spec">
+                {p.fabric && (
+                  <>
+                    <dt>Fabric</dt>
+                    <dd>{p.fabric}</dd>
+                  </>
+                )}
+                {p.color && (
+                  <>
+                    <dt>Color</dt>
+                    <dd>{p.color}</dd>
+                  </>
+                )}
+              </dl>
+            )}
+            {p.size_guide && (
+              <details>
+                <summary>Size guide</summary>
+                <p className="product-description">{p.size_guide}</p>
+              </details>
+            )}
+            {video && (
+              <p>
+                <a
+                  className="product-video"
+                  href={video}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                >
+                  Watch product video on YouTube
+                </a>
+              </p>
+            )}
           </div>
-        </section>
-      )}
-      <ProductReviews id={p.id} />
-      <RecentProducts product={p} />
-    </main>
+        </div>
+        <RelatedCarousel products={related} brand={brand} />
+        <ProductReviews id={p.id} />
+        <RecentProducts product={p} />
+      </main>
+      <StoreFooter settings={settings}>
+        <MeasurementConsent settings={settings} />
+      </StoreFooter>
+    </div>
   );
 }

@@ -149,6 +149,7 @@ export const modules = {
       ['slug', 'Campaign slug'],
       ['title', 'Title'],
       ['copy', 'Storefront message'],
+      ['image_url', 'Campaign image URL (optional)', 'url'],
       ['collection', 'Collection'],
       ['enabled', 'Published', ['1', '0']],
     ],
@@ -714,6 +715,7 @@ export default function Operations({
                       'phone',
                       ...(config.path === 'organization' ? [] : ['email']),
                       'account',
+                      'image_url',
                     ].includes(name)
                   }
                   defaultValue={selected?.[name] ?? ''}

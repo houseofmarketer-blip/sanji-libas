@@ -23,6 +23,19 @@
         "database_name": "sanji-libas-staging",
         "database_id": "e7e713c5-b6a9-413b-b80a-926dabc81545"
       }
+    ],
+    "vars": {
+      "SANJI_STAGING_PREVIEW": "1"
+    },
+    "ratelimits": [
+      {
+        "name": "ADMIN_LIMIT",
+        "namespace_id": "1103",
+        "simple": {
+          "limit": 10,
+          "period": 60
+        }
+      }
     ]
   },
   "ratelimits": [

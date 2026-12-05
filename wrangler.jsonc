@@ -21,7 +21,7 @@
       {
         "binding": "DB",
         "database_name": "sanji-libas-staging",
-        "database_id": "<REPLACE_ME>"
+        "database_id": "e7e713c5-b6a9-413b-b80a-926dabc81545"
       }
     ]
   },

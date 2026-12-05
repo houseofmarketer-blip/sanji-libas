@@ -433,6 +433,10 @@ const authorization =
     await page
       .getByRole('button', { name: 'Record COD collected' })
       .waitFor({ state: 'hidden' });
+    const ordersMenu = page.locator('.navgroup').filter({ hasText: /^Orders/ });
+    if ((await ordersMenu.getAttribute('aria-expanded')) === 'false') {
+      await ordersMenu.click();
+    }
     await page.getByRole('button', { name: 'Returns', exact: true }).click();
     await page.getByLabel('Delivered order number').fill(orderId);
     await page.getByRole('button', { name: 'Find order items' }).click();

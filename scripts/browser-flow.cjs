@@ -124,9 +124,9 @@ const authorization =
       .getByRole('link', { name: 'Three Piece', exact: true })
       .waitFor({ state: 'hidden' });
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.getByRole('button', { name: 'Shop menu' }).click();
+    await page.getByRole('button', { name: 'Shop menu', exact: true }).click();
     await menu.getByRole('button', { name: 'Women', exact: true }).waitFor();
-    await page.getByRole('button', { name: 'Shop menu' }).click();
+    await page.getByRole('button', { name: 'Shop menu', exact: true }).click();
     await page.setViewportSize({ width: 1366, height: 940 });
     await page.getByRole('link', { name: product }).first().click();
     await page.getByRole('heading', { name: product, exact: true }).waitFor();
